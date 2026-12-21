@@ -176,6 +176,7 @@ ipcRenderer.on('audio-level', (e, level) => {
     if (onset.hist.length > 8) onset.hist.shift();
     audioLevel += (level - audioLevel) * 0.25; // gentle smoothing — follow the music, don't lag behind
     lastLevelRaw = level;
+    updateDropPulse(level, 22);                 // sustained-loudness glow for drops (called at event rate)
     pushVizLevel(level, performance.now());     // feed the strip-chart meter real history
 });
 
@@ -252,7 +253,7 @@ function spawnSparkle() {
 // inside the wavefront get lit (presence + brightness surge), so the flash travels with the beat
 // instead of everyone blinking at once. The wave moves on real dt; ignition is additive and smooth,
 // so even overlapping beats stay graceful — never a strobe.
-const beatWaves = []; // { x, dir } — vertical front sweeping across the viewport
+const beatWaves = []; // { x, dir, strength } — vertical front sweeping across the viewport
 
 function startBeatWave(now) {
     const W = window.innerWidth;
@@ -261,6 +262,20 @@ function startBeatWave(now) {
     if (Math.random() < 0.4) {                              // occasional double-front from the other side
         beatWaves.push({ x: W + 20, dir: -1, strength: strength * 0.8 });
     }
+}
+
+// drop pulse — sustained-loudness glow that rides through drops/loud sections. Delta detection only
+// catches sharp transients; during a steady drop there are no jumps, so the sky would go dead for
+// seconds. This tracks energy ABOVE the slow mean and glows while it stays high: re-triggered
+// (not once-per-second), decays smoothly when the passage ends, never strobes.
+let dropGlow = 0; // 0..1 current sustained-loudness energy
+
+function updateDropPulse(level, dt) {
+    const above = Math.max(0, level - onset.mean);       // how far above the ~2s average we are
+    const target = Math.min(1, above * 3.5);            // scale into 0..1 glow range
+    // attack fast (~150ms), release slow (~900ms) — swells in with the drop, fades out gently after
+    const rate = target > dropGlow ? dt / 150 : dt / 900;
+    dropGlow += (target - dropGlow) * Math.min(1, rate);
 }
 
 // soft burst around a point (easter eggs) — same calm fade, no fireworks
@@ -534,9 +549,11 @@ function skyLoop(t) {
     ctx.clearRect(0, 0, W, H);
     ctx.textAlign = 'center';
 
-    // onset wash — driven by bassPush, decays exponentially against real time (not per-frame counts)
-    if (bassPush > 0.02) {
-        ctx.globalAlpha = bassPush * 0.06;
+    // onset wash — driven by bassPush, decays exponentially against real time (not per-frame counts).
+    // dropGlow keeps the sky warm THROUGH sustained loud passages — not just on sharp transients.
+    const wash = Math.min(1, bassPush + dropGlow * 0.6);
+    if (wash > 0.02) {
+        ctx.globalAlpha = wash * 0.06;
         ctx.fillStyle = moonIdx === 4 ? '#f6c177' : '#eb6f92'; // full moon: gold, otherwise rose
         ctx.fillRect(0, 0, W, H);
     }
@@ -578,11 +595,12 @@ function skyLoop(t) {
         if (s.y > H + 4) { s.y = -4; s.x = Math.random() * W; }
 
         // BEAT IGNITION: a wavefront passing over this star lights it up — smooth dt-based ramp so the
-        // flash travels across the sky with the beat; lit decays back off between waves (~450ms).
+        // flash travels across the sky with the beat; lit decays back off between waves (~1.2s) and
+        // dropGlow adds a sustained floor while loud passages continue, so the sky never goes dead.
         for (const wv of beatWaves) {
             if (Math.abs(s.x - wv.x) < 60) s.lit = Math.min(1, s.lit + wv.strength * (dt / 90));
         }
-        s.lit *= Math.exp(-dt / 450);
+        s.lit = Math.max(s.lit * Math.exp(-dt / 1200), dropGlow * 0.35);
 
         // rhythmic fade: each star breathes with a personal offset of the music swell —
         // target swings 0..1, and presence chases it slowly enough to be a graceful fade
