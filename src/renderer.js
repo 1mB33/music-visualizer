@@ -117,7 +117,14 @@ function applyMoon(moonIdxTarget, animate) {
     if (animate !== false) applyMoon._t = setTimeout(() => readout.classList.remove('show'), 2400);
 
     document.body.classList.toggle('fire', moonIdx === 4); // 🌕 fire mode
+    setSkyGradient(MOON_PHASES[moonIdx]); // one repaint per phase switch, CSS-transitioned (~1s) for smoothness
     retintStars(); // stable per-star tint change — one smooth-ish shift, no frame flicker
+}
+
+// paint the body gradient for a given phase; body has `transition: background 1s` so phase shifts glide
+function setSkyGradient(phase) {
+    document.body.style.background =
+        `radial-gradient(120% 90% at 50% 0%, ${phase.top} 0%, ${phase.bot} 60%) fixed, var(--base)`;
 }
 
 function cycleMoon() { applyMoon((moonIdx + 1) % MOON_PHASES.length); }
@@ -368,27 +375,39 @@ function drawDistantSkyline() {
     ctx.globalAlpha = 1;
 }
 
-// ═════════ main sky loop — dt-integrated: every visual moves by velocity × real elapsed time ═════════
+// ═════════ main sky loop — dt-integrated, 60 FPS cap for smooth rendering ═════════
 const SKY_DEBUG = false; // flip to true for a heartbeat log every ~2s
 let skyLoopFrame = 0;
 let lastFrameT = performance.now();
+let lastRenderT = performance.now();
 
 function skyLoop(t) {
     const W = window.innerWidth, H = window.innerHeight;
+    const elapsed = t - lastRenderT;
+    
+    // 60 FPS frame limiter: skip render if less than ~16.7ms elapsed
+    if (elapsed < 16.667) {
+        requestAnimationFrame(skyLoop);
+        return;
+    }
+    
     // dt in ms, clamped so a backgrounded/throttled tab can't teleport everything on wake-up
-    const dt = Math.min(50, t - lastFrameT);
+    const dt = Math.min(50, elapsed);
     lastFrameT = t;
+    lastRenderT = t - (elapsed % 16.667); // align to 60 FPS grid
     const dtf = dt / 16.667; // frame-normalized factor: velocities are px-per-60fps-frame at baseline
 
     if (SKY_DEBUG && ++skyLoopFrame % 120 === 0) {
         console.log(`[spotifivi-render] sky loop | moon: ${moonIdx} | level: ${audioLevel.toFixed(3)} | bassPush: ${bassPush.toFixed(2)} | streaks: ${streaks.length}`);
     }
 
-    // lerp background colors toward current phase target (time-constant lerp, frame-rate independent)
+    // lerp background colors toward current phase target (time-constant lerp, frame-rate independent).
+    // NOTE: no more per-frame `document.body.style.background` writes — assigning it every frame forced
+    // a full-document repaint (all DOM text re-rasterized) and was the main source of judder. The sky
+    // gradient now changes only when the moon phase actually switches (a ~1s CSS transition smooths it).
     const target = MOON_PHASES[moonIdx];
-    document.body.style.background = `radial-gradient(120% 90% at 50% 0%, ${lerpHex(skyState.top, target.top, 0.04)} 0%, ${lerpHex(skyState.bot, target.bot, 0.04)} 60%) fixed, var(--base)`;
-    skyState.starAlpha += (target.starAlpha - skyState.starAlpha) * 0.04;
-    skyState.cityLight += (target.cityLight - skyState.cityLight) * 0.04;
+    skyState.starAlpha += (target.starAlpha - skyState.starAlpha) * Math.min(1, dt / 600);
+    skyState.cityLight += (target.cityLight - skyState.cityLight) * Math.min(1, dt / 600);
 
     ctx.clearRect(0, 0, W, H);
     ctx.textAlign = 'center';
@@ -496,6 +515,7 @@ resizeCanvas(shoot);
 
 const streaks = [];
 let lastShootT = performance.now();
+let lastShootRenderT = performance.now();
 
 function spawnStreak(fast, level) {
     const W = window.innerWidth, H = window.innerHeight;
@@ -525,8 +545,17 @@ function speedNorm(s) { return Math.hypot(s.vx, s.vy) || 1; }
 
 function shootLoop(t) {
     const W = window.innerWidth, H = window.innerHeight;
-    const dt = Math.min(50, t - lastShootT);
+    const elapsed = t - lastShootRenderT;
+    
+    // 60 FPS frame limiter
+    if (elapsed < 16.667) {
+        requestAnimationFrame(shootLoop);
+        return;
+    }
+    
+    const dt = Math.min(50, elapsed);
     lastShootT = t;
+    lastShootRenderT = t - (elapsed % 16.667); // align to 60 FPS grid
     const dtf = dt / 16.667;
 
     sctx.clearRect(0, 0, W, H);

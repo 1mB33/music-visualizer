@@ -26,11 +26,14 @@
 
         body {
             font-family: "JetBrainsMono Nerd Font", ui-monospace, monospace;
-            background: radial-gradient(120% 90% at 50% 0%, #211e33 0%, var(--base) 60%) fixed, var(--base);
+            background: radial-gradient(120% 90% at 50% 0%, #100e1e 0%, var(--base) 60%) fixed, var(--base);
             color: var(--text);
             overflow: hidden;
             -webkit-font-smoothing: antialiased;
         }
+
+        /* GPU-composited layers so canvas drawing never forces document re-rasterization */
+        #sky, #shooting { will-change: transform; transform: translateZ(0); }
 
         /* ————— soft night-sky canvas ————— */
         #sky { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
