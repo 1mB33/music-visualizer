@@ -1,0 +1,65 @@
+{
+  "name": "spotifivi",
+  "version": "3.0.0",
+  "description": "Rose Pine dark ASCII-art Spotify controller — covfefe approved. MPRIS via playerctl, KDE Plasma & Hyprland friendly",
+  "main": "src/app.js",
+  "bin": {
+    "spotifivi": "./src/app.js"
+  },
+  "scripts": {
+    "start": "electron src/app.js",
+    "dev": "electron src/app.js --debug",
+    "postinstall": "node scripts/fix-electron.js",
+    "build": "electron-builder build",
+    "package": "electron-builder",
+    "test": "echo 'No tests yet'"
+  },
+  "keywords": [
+    "spotify",
+    "gui",
+    "ascii",
+    "rose-pine",
+    "music",
+    "player",
+    "kde",
+    "hyprland",
+    "electron"
+  ],
+  "author": "1mb33",
+  "license": "MIT",
+  "dependencies": {
+    "electron": "^31.0.0",
+    "fs-extra": "^11.2.0"
+  },
+  "devDependencies": {
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "dev.1mb33.spotifivi",
+    "productName": "Spotifivi",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "AudioVideo;Player;Music;",
+      "executableName": "spotifivi",
+      "desktop": {
+        "entry": "spotify-wrapper.desktop"
+      }
+    }
+  },
+  "allowScripts": {
+    "electron@31.7.7": true
+  }
+}

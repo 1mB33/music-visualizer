@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Spotifivi ☄︎</title>
+    <style>
+        /* ═════════ rose pine (dark) · spotifivi — cosmic edition ═════════ */
+        :root {
+            --base:   #191724;
+            --surface:#1f1d2e;
+            --overlay:#26233a;
+            --muted:  #6e6a86;
+            --subtle: #908caa;
+            --text:   #e0def4;
+            --love:   #eb6f92;
+            --gold:   #f6c177;
+            --rose:   #ebbcba;
+            --pine:   #31748f;
+            --foam:   #9ccfd8;
+            --iris:   #c4a7e7;
+            --line:   #2a2740;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { height: 100%; }
+
+        body {
+            font-family: "JetBrainsMono Nerd Font", ui-monospace, monospace;
+            background: radial-gradient(120% 90% at 50% 0%, #211e33 0%, var(--base) 60%) fixed, var(--base);
+            color: var(--text);
+            overflow: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ————— soft night-sky canvas ————— */
+        #sky { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+
+        .shell { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
+
+        /* ————— custom titlebar (frameless window) ————— */
+        .titlebar {
+            -webkit-app-region: drag;
+            display: flex; align-items: center; gap: 12px;
+            padding: 8px 14px;
+            background: rgba(31, 29, 46, 0.7);
+            border-bottom: 1px solid var(--line);
+            user-select: none; font-size: 13px;
+        }
+        .titlebar .dot { color: var(--gold); text-shadow: 0 0 8px rgba(246,193,119,.5); animation: cometDrift 7s ease-in-out infinite; display: inline-block; }
+        @keyframes cometDrift { 0%,100% { transform: translateX(0) rotate(0deg); } 50% { transform: translateX(3px) rotate(-8deg); } }
+        .titlebar .name { color: var(--rose); letter-spacing: 2px; }
+        .titlebar .rule { flex: 1; color: var(--line); overflow: hidden; white-space: nowrap; }
+
+        .win-buttons { -webkit-app-region: no-drag; display: flex; gap: 6px; }
+        .win-btn {
+            width: 26px; height: 22px;
+            font-family: inherit; font-size: 13px; line-height: 1;
+            color: var(--subtle);
+            background: var(--overlay); border: 1px solid var(--line); border-radius: 6px;
+            cursor: pointer; transition: all .15s ease;
+        }
+        .win-btn:hover { color: var(--gold); border-color: var(--iris); background: #2b2840; }
+        .win-btn.close:hover { color: var(--love); border-color: var(--love); text-shadow: 0 0 8px rgba(235,111,146,.6); }
+
+        /* ————— frame edge glow ————— */
+        .shell::after {
+            content: ""; position: absolute; inset: 0; pointer-events: none;
+            border: 1px solid rgba(196, 167, 231, 0.25);
+            box-shadow: inset 0 0 40px rgba(196, 167, 231, 0.05);
+        }
+
+        .container {
+            flex: 1; max-width: 620px; width: 100%; margin: 0 auto;
+            padding: 12px 20px 10px;
+            display: flex; flex-direction: column; gap: 10px;
+            overflow-y: auto; /* if the window gets very short, scroll instead of clipping controls away */
+        }
+
+        /* keep the fixed furniture (titlebar-adjacent chrome) from collapsing when space is tight */
+        .banner-wrap, .controls, .statusbar, .hint { flex-shrink: 0; }
+
+        pre { white-space: pre; line-height: 1.3; }
+
+        /* ————— banner — compact, centered, no border ————— */
+        .banner-wrap { text-align: center; user-select: none; padding-top: 2px; }
+        .banner { font-size: 9.5px; color: var(--foam); display: inline-block; line-height: 1.15; }
+        .banner .sub { display: block; margin-top: 4px; color: var(--muted); letter-spacing: 2px; font-size: 10px; }
+
+        /* ————— now playing — everything on one stage ————— */
+        .stage { display: flex; gap: 26px; align-items: center; padding: 0; }
+
+        .vinyl {
+            font-size: 10.5px; line-height: 1.15;
+            min-width: 17ch; text-align: center; user-select: none;
+            color: var(--iris); transition: color .5s ease;
+        }
+        .vinyl.playing { color: var(--gold); animation: vinylGlow 3.5s ease-in-out infinite; }
+        @keyframes vinylGlow {
+            0%, 100% { text-shadow: 0 0 4px rgba(246,193,119,.25); }
+            50%      { text-shadow: 0 0 10px rgba(235,111,146,.35); }
+        }
+
+        .meta { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+
+        .title-line  { font-size: 18px; font-weight: bold; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .artist-line { font-size: 13px; color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .album-line  { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        .field-label { display: inline-block; width: 2ch; color: var(--rose); user-select: none; }
+
+        /* progress bar full-width inside meta */
+        .progress-row { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+        .progress-pre { font-size: 12.5px; color: var(--iris); white-space: nowrap; cursor: pointer; transition: color .15s ease; }
+        .progress-pre:hover { color: var(--gold); text-shadow: 0 0 8px rgba(246,193,119,.4); }
+        .clocks { color: var(--subtle); font-size: 12px; }
+
+        .meters { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; margin-top: 0; }
+        #volumeMeter { color: var(--foam); }
+        .viz { color: var(--love); opacity: .85; user-select: none; letter-spacing: 1px; }
+
+        /* ————— controls — pill buttons, centered ————— */
+        .controls { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; padding-top: 2px; }
+
+        button.key {
+            font-family: inherit; font-size: 14px; color: var(--text);
+            background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+            padding: 7px 16px; cursor: pointer; transition: all .15s ease;
+        }
+        button.key:hover, button.key:focus-visible {
+            border-color: var(--iris); color: var(--gold); background: var(--overlay);
+            box-shadow: 0 0 10px rgba(196,167,231,.15); outline: none;
+        }
+        button.key:active { transform: translateY(1px); }
+
+        /* ————— log — terminal session, hard-capped so it can never push controls off-screen ————— */
+        .log {
+            flex: 0 0 auto; min-height: 48px; max-height: 84px; overflow-y: auto;
+            font-size: 12.5px; color: var(--subtle);
+            border-top: 1px dashed var(--line); padding-top: 8px;
+        }
+        .log div { margin-bottom: 3px; }
+        .log .ok::after  { content: " ✓"; color: var(--pine); }
+        .log .err::after { content: " ✗"; color: var(--love); }
+        .log::-webkit-scrollbar { width: 8px; }
+        .log::-webkit-scrollbar-thumb { background: var(--overlay); border-radius: 4px; }
+
+        /* ————— moon readout (compact, no toast spam) ————— */
+        .moon-readout {
+            text-align: center; font-size: 11px; color: var(--gold);
+            letter-spacing: 1px; user-select: none; min-height: 15px;
+            opacity: 0; transition: opacity .4s ease;
+        }
+        .moon-readout.show { opacity: .85; }
+
+        /* full moon fire mode — banner + vinyl catch embers */
+        body.fire .banner { color: #f6c177; text-shadow: 0 0 8px rgba(246,193,119,.6), 0 0 20px rgba(235,111,146,.4); }
+        body.fire .vinyl.playing { color: #eb6f92; }
+
+        /* ————— statusbar + hints ————— */
+        .statusbar { display: flex; justify-content: space-between; font-size: 13px; color: var(--subtle); user-select: none; }
+        .statusbar .player { color: var(--foam); }
+        .hint { text-align: center; font-size: 12px; color: var(--muted); letter-spacing: .5px; user-select: none; }
+
+        /* ═════════ fun easter-egg layer (added by the vibe) ═════════ */
+        /* shooting star streak that crosses occasionally */
+        #shooting { position: fixed; z-index: 2; pointer-events: none; top: 0; left: 0; width: 100%; height: 100%; }
+
+        /* little orbiting moon-phase glyph in statusbar */
+        .moon { display: inline-block; margin-right: 6px; color: var(--gold); transition: transform 2s ease; }
+
+        /* secret sparkle burst on title double-click */
+        .titlebar .name { cursor: pointer; transition: text-shadow .3s; }
+        .titlebar .name.sparkled { text-shadow: 0 0 14px var(--gold), 0 0 28px var(--rose); }
+
+        /* toast for fun messages */
+        #toast {
+            position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%) translateY(20px);
+            background: var(--overlay); border: 1px solid var(--iris); border-radius: 8px;
+            color: var(--text); font-size: 13px; padding: 9px 18px; z-index: 10;
+            opacity: 0; pointer-events: none; transition: all .4s ease; box-shadow: 0 4px 20px rgba(0,0,0,.4);
+        }
+        #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+        /* wobble easter egg */
+        @keyframes wobble { 0%,100% { transform: rotate(0deg); } 25% { transform: rotate(-1.2deg); } 75% { transform: rotate(1.2deg); } }
+        body.wobble .shell { animation: wobble .5s ease-in-out 2; }
+    </style>
+</head>
+<body>
+    <canvas id="sky"></canvas>
+    <canvas id="shooting"></canvas>
+
+    <div class="shell">
+        <div class="titlebar">
+            <span class="dot" id="titleDot">☄</span>
+            <span class="name" id="titleName" title="double-click for a surprise">spotifivi</span>
+            <span class="rule mono">─────────────────────────────</span>
+            <div class="win-buttons">
+                <button class="win-btn" id="btnMin" title="minimize">─</button>
+                <button class="win-btn close" id="btnClose" title="close">✕</button>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="banner-wrap">
+                <pre class="banner" id="banner"></pre>
+                <div class="moon-readout" id="moonReadout"></div>
+            </div>
+
+            <div class="stage">
+                <pre class="vinyl" id="vinyl">   .-""".
+   /       \
+  |   ( )   |
+  |    o    |
+   \       /
+    '-...-'</pre>
+
+                <div class="meta">
+                    <div class="title-line"><span class="field-label">▶</span><span id="trackName">—</span></div>
+                    <div class="artist-line"><span class="field-label">│</span><span id="artistName">no player found</span></div>
+                    <div class="album-line"><span class="field-label">│</span><span id="albumName">&nbsp;</span></div>
+
+                    <div class="progress-row">
+                        <span class="clocks" id="timeElapsed">0:00</span>
+                        <pre class="progress-pre" id="progressPre"></pre>
+                        <span class="clocks" id="timeRemaining">0:00</span>
+                    </div>
+
+                    <div class="meters mono">
+                        <span id="volumeMeter"></span>
+                        <span class="viz" id="visualizer">─────────</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="controls">
+                <button class="key" data-cmd="previous"><span class="brk">[</span>⏮ prev<span class="brk">]</span></button>
+                <button class="key" data-cmd="play-pause"><span class="brk">[</span>⏯ play/pause<span class="brk">]</span></button>
+                <button class="key" data-cmd="next"><span class="brk">[</span>⏭ next<span class="brk">]</span></button>
+                <button class="key" data-cmd="volume-down"><span class="brk">[</span>−vol<span class="brk">]</span></button>
+                <button class="key" data-cmd="volume-up"><span class="brk">[</span>+vol<span class="brk">]</span></button>
+            </div>
+
+            <div class="log mono" id="log"></div>
+
+            <div class="statusbar mono">
+                <span><span class="moon" id="moonGlyph">🌘</span><span id="statusMessage">booting…</span></span>
+                <span>uptime <span id="uptimeClock" style="color:var(--iris)">0:00</span> · player: <span class="player" id="playerName">?</span></span>
+            </div>
+
+            <div class="hint">p play/pause · n next · b prev · +/- volume · r refresh · m moon mood · q quit</div>
+        </div>
+    </div>
+
+    <div id="toast"></div>
+
+    <script src="src/renderer.js"></script>
+</body>
+</html>

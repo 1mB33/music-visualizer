@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Spotifivi
+Comment=Rose Pine dark ASCII-art Spotify controller (covfefe approved)
+Exec=spotifivi
+Icon=spotifivi
+Terminal=false
+Type=Application
+Categories=AudioVideo;Player;Music;
+StartupWMClass=spotifivi
