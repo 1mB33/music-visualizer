@@ -223,11 +223,9 @@ for (let i = 0; i < 80; i++) {
     });
 }
 
-// cached font strings per size (avoid string concatenation in draw loop)
-const starFonts = Array.from({ length: 64 }, (_, i) => {
-    const s = Math.max(8, Math.min(30, Math.round(i / 2)));
-    return `${s}px ui-monospace, monospace`;
-});
+// cached font strings per size (avoid string concatenation in draw loop).
+// identity mapping: index == pixel size, so the draw loop can index by bucket directly.
+const starFonts = Array.from({ length: 31 }, (_, i) => `${i}px ui-monospace, monospace`);
 retintStars();
 
 // decide star tints for the current moon phase — full moon turns a third gold, the rest stay rose-pine.
@@ -617,9 +615,9 @@ function skyLoop(t) {
         ctx.globalAlpha = Math.min(1, Math.max(s.lit * 0.9, (tw + s.lit * 0.9) * skyState.starAlpha * Math.max(s.presence, s.lit)));
         ctx.fillStyle = s.lit > 0.5 ? '#f6c177' : (s.tint || s.color);
         
-        // cached font bucketing for speed
-        const szBucket = Math.min(30, Math.round((s.size + audioLevel * 3) * (1 + s.lit * 0.4)));
-        ctx.font = starFonts[Math.floor(szBucket / 2)] || `${Math.max(8, szBucket)}px ui-monospace, monospace`;
+        // cached font bucketing for speed (identity-indexed, sizes 8..30)
+        const szBucket = Math.min(30, Math.max(8, Math.round((s.size + audioLevel * 3) * (1 + s.lit * 0.4))));
+        ctx.font = starFonts[szBucket];
         ctx.fillText(s.ch, s.x, s.y);
     }
 
