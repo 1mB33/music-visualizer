@@ -216,15 +216,18 @@ for (let i = 0; i < 80; i++) {
         phase: Math.random() * Math.PI * 2,
         speed: 0.3 + Math.random() * 0.5,
         size: 10 + Math.random() * 6, // larger stars = more visible
-        // rhythmic presence: each star owns its own breathing envelope (fade in/out, never a pop).
-        // The phase is randomized at spawn; the ENVELOPE SHAPE comes from the live music — stars
-        // surface when loud passages swell and sink during lulls, staggered so it reads as a wave.
         breathPhase: Math.random() * Math.PI * 2,
-        breathRate: 0.5 + Math.random() * 1.2, // personal rhythm multiplier of the global swell
-        presence: 1, // current fade factor 0..1, integrated from the music-driven target (no snapping)
-        lit: 0       // beat-wave ignition energy 0..1 — spikes as a wavefront passes, decays between beats
+        breathRate: 0.5 + Math.random() * 1.2,
+        presence: 1,
+        lit: 0
     });
 }
+
+// cached font strings per size (avoid string concatenation in draw loop)
+const starFonts = Array.from({ length: 64 }, (_, i) => {
+    const s = Math.max(8, Math.min(30, Math.round(i / 2)));
+    return `${s}px ui-monospace, monospace`;
+});
 retintStars();
 
 // decide star tints for the current moon phase — full moon turns a third gold, the rest stay rose-pine.
@@ -578,15 +581,14 @@ function skyLoop(t) {
         if (wv.x < -60 || wv.x > W + 60) beatWaves.splice(i, 1);
     }
     if (beatWaves.length > 4) beatWaves.splice(0, beatWaves.length - 4);
-
     // ── stars: velocity integration + music-driven rhythmic fade ──
-    // Global "swell": a slow-moving envelope that follows the music's overall energy. Stars surface
-    // (fade in) on swells and sink (fade out) during lulls — staggered per-star phases make it a wave,
-    // not a synchronized blink. Presence itself is lerped, so fades are always smooth, never a pop.
-    const swell = 0.35 + audioLevel * 0.65; // louder music → higher floor → more stars visible
-    for (const s of stars) {
+    const swell = 0.35 + audioLevel * 0.65;
+    const litFloor = dropGlow * 0.35;
+    for (let i = stars.length - 1; i >= 0; i--) {
+        const s = stars[i];
+        
         // physics: kicks from bassPush inject velocity; friction bleeds it back off over ~2s
-        const musicForce = audioLevel * 0.14 + bassPush * 0.55; // px/frame-equivalent added downward
+        const musicForce = audioLevel * 0.14 + bassPush * 0.55;
         s.vyMusic += musicForce * dtf * 0.08;
         s.vyMusic *= Math.exp(-dt / 900);
 
@@ -596,32 +598,31 @@ function skyLoop(t) {
         if (s.x < -4) s.x = W + 4;
         if (s.y > H + 4) { s.y = -4; s.x = Math.random() * W; }
 
-        // BEAT IGNITION: a wavefront passing over this star lights it up — smooth dt-based ramp so the
-        // flash travels across the sky with the beat; lit decays back off between waves (~1.2s) and
-        // dropGlow adds a sustained floor while loud passages continue, so the sky never goes dead.
-        for (const wv of beatWaves) {
+        // BEAT IGNITION — fast path when no waves active
+        for (let j = 0; j < beatWaves.length; j++) {
+            const wv = beatWaves[j];
             if (Math.abs(s.x - wv.x) < 60) s.lit = Math.min(1, s.lit + wv.strength * (dt / 90));
         }
-        s.lit = Math.max(s.lit * Math.exp(-dt / 1200), dropGlow * 0.35);
+        s.lit = Math.max(s.lit * Math.exp(-dt / 1200), litFloor);
 
-        // rhythmic fade: each star breathes with a personal offset of the music swell —
-        // target swings 0..1, and presence chases it slowly enough to be a graceful fade.
-        // dropGlow lifts a floor so stars stay visible THROUGH drops/lulls between swells — they dim
-        // but never fully vanish while the sky is still warm from loud passages.
+        // rhythmic fade — cached breathe value
         const breathe = 0.5 + 0.5 * Math.sin(t / 2400 * s.breathRate + s.breathPhase);
-        const targetPresence = Math.max(0, Math.min(1, swell * (0.35 + breathe * 0.9) - 0.1 + s.lit * 0.8 + dropGlow * 0.3));
-        s.presence += (targetPresence - s.presence) * Math.min(1, dt / 600); // ~600ms fade time constant
+        let targetPresence = swell * (0.35 + breathe * 0.9) - 0.1 + s.lit * 0.8 + dropGlow * 0.3;
+        if (targetPresence < 0) targetPresence = 0; else if (targetPresence > 1) targetPresence = 1;
+        s.presence += (targetPresence - s.presence) * Math.min(1, dt / 600);
 
-        if (s.presence < 0.02 && s.lit < 0.02) continue; // fully faded — skip draw, nothing pops in/out
+        if (s.presence < 0.02 && s.lit < 0.02) continue;
 
         const tw = 0.35 + 0.25 * Math.sin(t / 1600 * s.speed + s.phase);
-        // lit stars keep alpha from dropping below their ignition level — the wave's gold flare never fades to nothing,
-        // just smooths back down; presence handles ambient twinkle
         ctx.globalAlpha = Math.min(1, Math.max(s.lit * 0.9, (tw + s.lit * 0.9) * skyState.starAlpha * Math.max(s.presence, s.lit)));
-        ctx.fillStyle = s.lit > 0.5 ? '#f6c177' : (s.tint || s.color); // lit stars flare warm gold
-        ctx.font = ((s.size + audioLevel * 3) * (1 + s.lit * 0.4)) + 'px ui-monospace, monospace';
+        ctx.fillStyle = s.lit > 0.5 ? '#f6c177' : (s.tint || s.color);
+        
+        // cached font bucketing for speed
+        const szBucket = Math.min(30, Math.round((s.size + audioLevel * 3) * (1 + s.lit * 0.4)));
+        ctx.font = starFonts[Math.floor(szBucket / 2)] || `${Math.max(8, szBucket)}px ui-monospace, monospace`;
         ctx.fillText(s.ch, s.x, s.y);
     }
+
 
     // ambient sparkles
     if (t > nextSparkleAt && sparkles.length < 5 && moonIdx !== 4) {
