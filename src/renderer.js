@@ -164,7 +164,7 @@ ipcRenderer.on('audio-level', (e, level) => {
         if (now - onset.lastAt > 180) {
             onset.lastAt = now;
             bassPush = Math.min(1, bassPush + 0.6);
-            const n = 4 + Math.round(level * 22); // louder hit → more streaks, instantly
+            const n = 2 + Math.round(level * 8); // gentle trickle on the beat — no random confetti spill
             for (let i = 0; i < n && streaks.length < 14; i++) spawnStreak(moonIdx === 4, level);
             flickerCityWindows(level);             // city windows dance on the beat — state flips happen HERE only
             startBeatWave(now);                    // a flash wave sweeps the sky on EVERY beat → stars light up in rhythm
@@ -197,7 +197,8 @@ resizeCanvas(sky);
 window.addEventListener('resize', () => { resizeCanvas(sky); resizeCanvas(shoot); });
 
 const SKY_COLORS = ['#c4a7e7', '#ebbcba', '#9ccfd8', '#e0def4'];
-const STAR_CHARS = ['·', '✧', '+', '.'];
+// glyphs that actually READ at small sizes — '·' and '.' were subpixel smudges, invisible on dark skies
+const STAR_CHARS = ['✦', '✧', '＊', '+', '✶'];
 
 // fixed stars — each owns a real velocity vector; the music is a FORCE that accelerates them and
 // physics (friction) brings them back down. No per-frame teleporting, no hardcoded animation clocks:
@@ -615,8 +616,9 @@ function skyLoop(t) {
 
         if (s.presence < 0.02 && s.lit < 0.02) continue;
 
-        const tw = 0.35 + 0.25 * Math.sin(t / 1600 * s.speed + s.phase);
-        ctx.globalAlpha = Math.min(1, Math.max(s.lit * 0.9, (tw + s.lit * 0.9) * skyState.starAlpha * Math.max(s.presence, s.lit)));
+        const tw = 0.55 + 0.3 * Math.sin(t / 1600 * s.speed + s.phase);
+        // alpha floor from presence: stars stay clearly visible whenever music plays; kicks brighten on top
+        ctx.globalAlpha = Math.min(1, Math.max(s.presence * 0.85, s.lit));
         ctx.fillStyle = s.lit > 0.5 ? '#f6c177' : (s.tint || s.color);
         
         // cached font bucketing for speed (identity-indexed, sizes 8..30)
