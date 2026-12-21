@@ -137,14 +137,27 @@ let audioLevel = 0;        // smoothed 0..1 (the visual "loudness" input)
 let bassPush = 0;          // fast-decaying kick impulse: level minus its own slow mean → transients only
 let lastLevelRaw = 0;
 
+// detection sensitivity — cycles with '[' and ']': how far a transient must rise above the
+// adaptive mean to count as a beat. Lower threshold = more beats detected (louder/hotter audio).
+const SENSITIVITY_STEPS = [1.0, 1.15, 1.3, 1.5, 1.8]; // × the running mean
+let sensIdx = 2;           // start at 1.3× — hot DAC output needs a lower bar than the old 1.4
+function cycleSensitivity(dir) {
+    sensIdx = (sensIdx + dir + SENSITIVITY_STEPS.length) % SENSITIVITY_STEPS.length;
+    toast('beat sensitivity ×' + SENSITIVITY_STEPS[sensIdx].toFixed(2), 1500);
+}
+
 // adaptive onset detection — window length follows the music's own rhythm, never a fixed ms gap
 const onset = { hist: [], mean: 0.15, prevAbove: false, lastAt: 0 };
 
 ipcRenderer.on('audio-level', (e, level) => {
     // slow reference mean (~2s window at ~45 events/s) — adapts to quiet/loud tracks on its own
     onset.mean += (level - onset.mean) * 0.012;
-    // positive transient = current frame clearly above the adaptive mean → a beat/kick just landed
-    const rising = level > Math.max(0.25, onset.mean * 1.4);
+
+    // Transient detector: how far this frame jumps above the recent local average in one step.
+    // Works regardless of absolute loudness — a kick is ALWAYS a jump, even on hot/clipping output.
+    const delta = level - onset.prevLevel;
+    onset.prevLevel = level;
+    const rising = delta > Math.max(0.045, onset.mean * 0.18) / SENSITIVITY_STEPS[sensIdx];
     if (rising && !onset.prevAbove) {
         const now = performance.now();
         // refractory = 180ms (faster than any danceable beat), not a fixed beat cadence
@@ -534,7 +547,16 @@ function skyLoop(t) {
     for (let i = beatWaves.length - 1; i >= 0; i--) {
         const wv = beatWaves[i];
         wv.x += 0.9 * dt * wv.dir; // ~900 px/s sweep — fast enough to read as ONE flash per beat
-        if (wv.x < -40 || wv.x > W + 40) beatWaves.splice(i, 1);
+        // visible shimmer: a soft vertical gold column marks the front as it travels
+        if (wv.strength > 0.2) {
+            const g = ctx.createLinearGradient(wv.x - 50, 0, wv.x + 50, 0);
+            g.addColorStop(0, 'rgba(246,193,119,0)');
+            g.addColorStop(0.5, `rgba(246,193,119,${0.07 * wv.strength})`);
+            g.addColorStop(1, 'rgba(246,193,119,0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(wv.x - 50, 0, 100, H);
+        }
+        if (wv.x < -60 || wv.x > W + 60) beatWaves.splice(i, 1);
     }
     if (beatWaves.length > 4) beatWaves.splice(0, beatWaves.length - 4);
 
@@ -1023,6 +1045,8 @@ function setupKeyboardShortcuts() {
             case '-': sendCommand('volume-down'); break;
             case 'r': refreshData(); break;
             case 'm': cycleMoon(); break;
+            case '[': cycleSensitivity(-1); break; // more sensitive → catches softer transients
+            case ']': cycleSensitivity(1); break;  // less sensitive → only hard kicks count
             case 'q': ipcRenderer.invoke('window-close'); break;
         }
     });
