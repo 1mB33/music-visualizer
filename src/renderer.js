@@ -603,10 +603,14 @@ function skyLoop(t) {
         }
         s.lit = Math.max(s.lit * Math.exp(-dt / 1200), litFloor);
 
-        // rhythmic fade — cached breathe value
+        // rhythmic fade — cached breathe value. The presence floor grows with loudness so hot tracks
+        // (levels ~0.8+) can't pin stars into a binary visible/blink cycle: they twinkle ON TOP of a
+        // steady glow instead of fading out entirely between breaths.
         const breathe = 0.5 + 0.5 * Math.sin(t / 2400 * s.breathRate + s.breathPhase);
-        let targetPresence = swell * (0.35 + breathe * 0.9) - 0.1 + s.lit * 0.8 + dropGlow * 0.3;
-        if (targetPresence < 0) targetPresence = 0; else if (targetPresence > 1) targetPresence = 1;
+        let targetPresence = swell * (0.55 + breathe * 0.7) - 0.15 + s.lit * 0.8 + dropGlow * 0.3;
+        const minPresence = 0.2 + swell * 0.35; // never fully vanish while music plays
+        if (targetPresence < minPresence) targetPresence = minPresence;
+        else if (targetPresence > 1) targetPresence = 1;
         s.presence += (targetPresence - s.presence) * Math.min(1, dt / 600);
 
         if (s.presence < 0.02 && s.lit < 0.02) continue;
