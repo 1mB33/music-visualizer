@@ -154,6 +154,7 @@ ipcRenderer.on('audio-level', (e, level) => {
             bassPush = Math.min(1, bassPush + 0.6);
             const n = 4 + Math.round(level * 22); // louder hit → more streaks, instantly
             for (let i = 0; i < n && streaks.length < 14; i++) spawnStreak(moonIdx === 4, level);
+            flickerCityWindows(level);             // city windows dance on the beat — state flips happen HERE only
         }
     }
     onset.prevAbove = rising;
@@ -266,33 +267,86 @@ function spawnEmber(fromX) {
     });
 }
 
-// ═════════ ASCII city — a real skyline: distinct towers with roofs, antennas, water tanks,
-// window grids, rooftop clutter and a ground line. Windows are lit by a deterministic rule
-// (no per-frame flicker); brightness follows the moon phase + music. ═════════
-const CITY = [
-    // ── spires & antennas ─────────────────────────────
-    '                    │                       ‼        │              ',
-    '                    █                       █         █             ',
-    // ── tower tops ────────────────────────────────────
-    '              ┌──┐  █   ┌─────┐        ┌─┐ ┌──┐     ███      ┌──┐ ',
-    '              │▒│▒│  █   │▒▒▒▒│        │█│ │▒▒│     ███│     │░░│ ',
-    '   ┌───┐      │▒│▒│┌─┐  │▒▒▒▒│  ┌──┐   │█│ │▒▒│  ┌──┐███┌──┐ │░░│ ',
-    // ── tower bodies with window grids ────────────────
-    '   │░░░│      │▒│▒││█│  │▒▒▒▒│  │▒▒│   │█│ │▒▒│  │░░│███│░░│ │░░│ ',
-    '   │▒▒▒│  ┌─┐ │▒│▒││█│  │▒▒▒▒│  │▒▒│┌─┐│█│ │▒▒│  │░░│███│░░│ │░░│',
-    '   │░░░│  │█│ │▒│▒││█│  │▒▒▒▒│  │▒▒││█││█│ │▒▒│  │░░│███│░░│ │░░│',
-    '┌─┐│▒▒▒│┌─┐│█││▒│▒││█│┌─┐│▒▒▒▒│┌─┐│▒▒││█││█│┌─┐│▒▒│┌─┐███│░░│┌─┐│░░│',
-    '│█││░░░││█││█││▒│▒││█││█││▒▒▒▒││█││▒▒││█││█││█││▒▒││█│███│░░││█││░░│',
-    '│█│└───┘│█││█│└─┴─┘└█┘│█│└────┘│█│└──┘└█┘└█┘│█│└──┘│█└──┘└──┘│█┘└──┘',
-    // ── ground ────────────────────────────────────────
-    '▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀',
-];
+// ═════════ ASCII city — procedurally generated skyline: varied towers, rooftop antennas/tanks,
+// window grids. Each tower gets a random width/height; windows are seeded at init and flicker on beats.
+// Two depth layers (distant small-drawn behind, foreground large-drawn in front) create the 3D horizon. ═════════
+const CITY_HEIGHT_MAX = 14;
 
-// deterministic lit-window rule — same window stays lit all session (no flicker)
-const LIT_WINDOW = (r, c) => ((c * 7 + r * 13) % 5 < 2);
+function generateCityGrid() {
+    const cols = Math.max(80, Math.ceil(window.innerWidth / (9 * 0.6))); // ~80-120 columns typical
+    const grid = Array.from({ length: CITY_HEIGHT_MAX }, () => new Array(cols).fill(null));
+
+    // place towers left→right with gaps; each tower = trunk + roof + optional antenna/tank/spire
+    let col = 2 + Math.floor(Math.random() * 6);
+    while (col < cols - 8) {
+        const w = 3 + Math.floor(Math.random() * 4);          // trunk width 3-6 chars
+        const h = 4 + Math.floor(Math.random() * 10);         // height 4-13 rows
+        if (col + w >= cols - 2) break;
+
+        for (let r = 0; r < h && r < CITY_HEIGHT_MAX; r++) {
+            const row = grid[CITY_HEIGHT_MAX - 1 - r];
+            if (r === h - 1) { // base row — solid
+                for (let c = col; c < col + w; c++) row[c] = '█';
+            } else {
+                row[col] = '│';                                // left wall
+                row[col + w - 1] = '│';                       // right wall
+                for (let c = col + 1; c < col + w - 1; c++) {
+                    const p = Math.random();
+                    row[c] = p < 0.45 ? '░' : p < 0.7 ? '▒' : ' '; // window cells ~65% density
+                }
+            }
+        }
+
+        // rooftop decor: antenna (~35%), water tank (~25%), spire (~15%) — independent rolls
+        const topRow = grid[CITY_HEIGHT_MAX - h];
+        if (topRow) {
+            const mid = col + Math.floor(w / 2);
+            if (Math.random() < 0.35 && CITY_HEIGHT_MAX > h + 1) {
+                topRow[mid] = '│';                            // antenna stem
+                if (CITY_HEIGHT_MAX > h + 2 && Math.random() < 0.5)
+                    grid[CITY_HEIGHT_MAX - h - 2][mid] = '▼'; // beacon tip
+            }
+            if (Math.random() < 0.25 && w >= 4 && col + w + 1 < cols) {
+                topRow[col + w] = '▓';                        // water tank to the side
+            }
+            if (Math.random() < 0.15 && CITY_HEIGHT_MAX > h + 3) {
+                for (let r = h; r < Math.min(h + 3, CITY_HEIGHT_MAX); r++)
+                    grid[CITY_HEIGHT_MAX - 1 - r][mid] = '▲'; // spire stack
+            }
+        }
+
+        col += w + 2 + Math.floor(Math.random() * 4);         // gap 2-5 cols between towers
+    }
+
+    // ground line across the full width
+    const ground = grid[CITY_HEIGHT_MAX - 1];
+    for (let c = 0; c < cols; c++) if (!ground[c]) ground[c] = '▀';
+
+    return grid.map(row => row.map(v => v || ' ').join(''));
+}
+
+const CITY_GRID = generateCityGrid();
+
+// per-cell lit state — seeded ~55% on, then windows toggle probabilistically when a beat lands.
+// No per-frame randomness: toggles happen only inside the onset handler at most ~5×/s.
+let cityLit = Array.from({ length: CITY_HEIGHT_MAX }, () => []);
+for (let r = 0; r < CITY_HEIGHT_MAX; r++) {
+    for (let c = 0; c < Math.max(120, window.innerWidth); c++)
+        cityLit[r][c] = Math.random() < 0.55;
+}
 let cityPulse = 0; // brief warm lift on beats (decays fast)
 
-function drawCity(t) {
+// called from the audio-level onset handler: flip a fraction of windows on strong hits
+function flickerCityWindows(strength) {
+    const flips = Math.floor(3 + strength * 12);
+    for (let i = 0; i < flips; i++) {
+        const r = Math.floor(Math.random() * CITY_HEIGHT_MAX);
+        const c = Math.floor(Math.random() * cityLit[r].length);
+        cityLit[r][c] = !cityLit[r][c];
+    }
+}
+
+function drawCity(t, dt) {
     const W = window.innerWidth, H = window.innerHeight;
     const fontSize = 9;
     const lineH = fontSize * 1.15;
@@ -304,9 +358,11 @@ function drawCity(t) {
     ctx.textBaseline = 'bottom';
 
     const cityLight = skyState.cityLight; // 0.15 (new) .. 1.0 (full)
+    const rave = moonIdx === 4;           // 🌕 full moon: windows strobe with bassPush
+    const pulseLift = cityPulse * 0.12;   // beats give the whole skyline a brief warm lift — it breathes
 
-    for (let r = CITY.length - 1; r >= 0; r--) {
-        const row = CITY[r];
+    for (let r = CITY_GRID.length - 1; r >= 0; r--) {
+        const row = CITY_GRID[r];
         const xStart = Math.max(0, (W - row.length * charW) / 2); // center horizontally
 
         for (let c = 0; c < row.length; c++) {
@@ -314,24 +370,26 @@ function drawCity(t) {
             if (ch === ' ') continue;
 
             const x = xStart + c * charW;
-            const y = baseY - (CITY.length - r - 1) * lineH;
+            const y = baseY - (CITY_GRID.length - r - 1) * lineH;
 
             // brightness tiers by character class:
-            //   █ │ ─ ┌ ┐ └ ▀ etc → structure/silhouette, stays dark
-            //   ░▒ → window cells, warm up with the phase + music
-            let glow = 0;
+            //   █ ▀ │ ▲ ┌ ┐ etc → structure/silhouette, stays dark
+            //   ░▒ → window cells: state from cityLit (toggled on beats only), warmth from phase + music
+            let glow = pulseLift; // beats give the whole skyline a brief warm lift — it breathes with drops
             if ('░▒'.includes(ch)) {
-                glow = LIT_WINDOW(r, c) ? 0.35 + cityLight * 0.5 : 0.12;
+                const isLit = cityLit[r]?.[c] ?? false;
+                glow += isLit ? 0.35 + cityLight * 0.5 : 0.12;
+                if (rave && isLit) glow += bassPush * 0.35; // full moon: lit windows surge on the drop
             } else if (ch === '█') {
-                glow = 0.14 + cityLight * 0.12; // solid tower body — subtle fill
+                glow += 0.14 + cityLight * 0.12; // solid tower body — subtle fill
             } else {
-                glow = 0.08 + cityLight * 0.1;  // outlines/antennas — faintest ink
+                glow += 0.08 + cityLight * 0.1;  // outlines/antennas — faintest ink
             }
 
             if (glow > 0.55) {
                 // lit window: warm gold, gentle glow only on the brightest ones
                 ctx.fillStyle = lerpHex('#908caa', '#f6c177', Math.min(1, (glow - 0.55) * 2.2));
-                if (glow > 0.7) { ctx.shadowColor = '#f6c177'; ctx.shadowBlur = 4; }
+                if (glow > 0.7) { ctx.shadowColor = rave ? '#eb6f92' : '#f6c177'; ctx.shadowBlur = rave ? 6 : 4; }
             } else {
                 ctx.fillStyle = lerpHex('#38344e', '#6e6a86', cityLight * 0.5);
                 ctx.shadowBlur = 0;
@@ -344,9 +402,6 @@ function drawCity(t) {
 
     ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
-
-    // decay beat pulse
-    cityPulse *= 0.92;
 }
 
 // draw the web-sourced skyline as a distant, depth-cued layer: smaller glyphs, faint ink, sitting
@@ -358,7 +413,7 @@ function drawDistantSkyline() {
     const lineH = fontSize * 1.05;
     const charW = fontSize * 0.6;
     const rows = SKYLINE_ART.split('\n').filter(r => r.trim().length);
-    const baseY = H - (CITY.length + 2) * fontSize * 1.15; // tucked behind the foreground roofs
+    const baseY = H - (CITY_HEIGHT_MAX + 2) * fontSize * 1.15; // tucked behind the foreground roofs
 
     ctx.font = `${fontSize}px ui-monospace, monospace`;
     ctx.textAlign = 'left';
@@ -419,6 +474,7 @@ function skyLoop(t) {
         ctx.fillRect(0, 0, W, H);
     }
     bassPush *= Math.exp(-dt / 350); // ~350ms time constant — physical, not hardcoded frames
+    cityPulse *= Math.exp(-dt / 250); // city's warm lift decays alongside its own beat envelope
 
     // ── stars: velocity integration + music-driven rhythmic fade ──
     // Global "swell": a slow-moving envelope that follows the music's overall energy. Stars surface
@@ -495,9 +551,25 @@ function skyLoop(t) {
     }
     ctx.shadowBlur = 0;
 
+    // ── full-moon rave fire mode — tacky-but-tasteful on the drop 🔥🌕 ──
+    // No literal flames, no epilepsy: cues fire only ON BEATS (bassPush peaks), then decay smoothly.
+    // Everything keys off bassPush so the wash, embers and window strobe share one physical envelope.
+    if (moonIdx === 4 && bassPush > 0.65) {
+        const rave = Math.min(1, (bassPush - 0.65) / 0.35); // 0..1 — only hard kicks reach full tackiness
+
+        // gust of embers on the drop (capped — a gust, not a blizzard)
+        if (embers.length < 90) {
+            for (let i = 0; i < Math.min(8, 3 + Math.floor(rave * 5)); i++) spawnEmber();
+        }
+
+        // window strobe: hard hits flip extra windows — the city dances. State changes only here
+        // (beat-driven), so between beats there's zero per-frame randomness.
+        if (rave > 0.3) flickerCityWindows(rave);
+    }
+
     // city on the bottom — distant web-art skyline behind, detailed towers in front
     drawDistantSkyline();
-    drawCity(t);
+    drawCity(t, dt);
     if (bassPush > 0.3) cityPulse = Math.min(1, cityPulse + bassPush * 0.4);
 
     ctx.globalAlpha = 1;
