@@ -59,7 +59,6 @@ let refreshTimer;
 let currentTrack = null;
 let lastNotifiedName = null;
 let localProgressMs = 0;
-let vizFrame = 0;
 const BOOT_TIME = Date.now();
 
 // ═════════ toast — for rare, deliberate moments only (not moon spam) ═════════
@@ -155,6 +154,7 @@ ipcRenderer.on('audio-level', (e, level) => {
             const n = 4 + Math.round(level * 22); // louder hit → more streaks, instantly
             for (let i = 0; i < n && streaks.length < 14; i++) spawnStreak(moonIdx === 4, level);
             flickerCityWindows(level);             // city windows dance on the beat — state flips happen HERE only
+            startBeatWave(now);                    // a flash wave sweeps the sky on EVERY beat → stars light up in rhythm
         }
     }
     onset.prevAbove = rising;
@@ -163,6 +163,7 @@ ipcRenderer.on('audio-level', (e, level) => {
     if (onset.hist.length > 8) onset.hist.shift();
     audioLevel += (level - audioLevel) * 0.25; // gentle smoothing — follow the music, don't lag behind
     lastLevelRaw = level;
+    pushVizLevel(level, performance.now());     // feed the strip-chart meter real history
 });
 
 // ═════════ sky canvas — stars twinkle/drift with the music, moon glow reacts ═════════
@@ -206,7 +207,8 @@ for (let i = 0; i < 80; i++) {
         // surface when loud passages swell and sink during lulls, staggered so it reads as a wave.
         breathPhase: Math.random() * Math.PI * 2,
         breathRate: 0.5 + Math.random() * 1.2, // personal rhythm multiplier of the global swell
-        presence: 1 // current fade factor 0..1, integrated from the music-driven target (no snapping)
+        presence: 1, // current fade factor 0..1, integrated from the music-driven target (no snapping)
+        lit: 0       // beat-wave ignition energy 0..1 — spikes as a wavefront passes, decays between beats
     });
 }
 retintStars();
@@ -230,6 +232,22 @@ function spawnSparkle() {
         life: 1400 + Math.random() * 900,
         color: SKY_COLORS[Math.floor(Math.random() * SKY_COLORS.length)]
     });
+}
+
+// ═════════ beat wave — stars IGNITE in rhythm ═════════
+// Every detected onset launches a horizontal flash wave across the sky. Stars whose x-position is
+// inside the wavefront get lit (presence + brightness surge), so the flash travels with the beat
+// instead of everyone blinking at once. The wave moves on real dt; ignition is additive and smooth,
+// so even overlapping beats stay graceful — never a strobe.
+const beatWaves = []; // { x, dir } — vertical front sweeping across the viewport
+
+function startBeatWave(now) {
+    const W = window.innerWidth;
+    const strength = Math.min(1, 0.35 + audioLevel * 0.65); // louder hit → stronger ignition
+    beatWaves.push({ x: -20, dir: 1, strength });           // sweep left → right
+    if (Math.random() < 0.4) {                              // occasional double-front from the other side
+        beatWaves.push({ x: W + 20, dir: -1, strength: strength * 0.8 });
+    }
 }
 
 // soft burst around a point (easter eggs) — same calm fade, no fireworks
@@ -512,6 +530,14 @@ function skyLoop(t) {
     bassPush *= Math.exp(-dt / 350); // ~350ms time constant — physical, not hardcoded frames
     cityPulse *= Math.exp(-dt / 250); // city's warm lift decays alongside its own beat envelope
 
+    // ── beat wave: advance fronts, remove ones that left the viewport ──
+    for (let i = beatWaves.length - 1; i >= 0; i--) {
+        const wv = beatWaves[i];
+        wv.x += 0.9 * dt * wv.dir; // ~900 px/s sweep — fast enough to read as ONE flash per beat
+        if (wv.x < -40 || wv.x > W + 40) beatWaves.splice(i, 1);
+    }
+    if (beatWaves.length > 4) beatWaves.splice(0, beatWaves.length - 4);
+
     // ── stars: velocity integration + music-driven rhythmic fade ──
     // Global "swell": a slow-moving envelope that follows the music's overall energy. Stars surface
     // (fade in) on swells and sink (fade out) during lulls — staggered per-star phases make it a wave,
@@ -529,18 +555,25 @@ function skyLoop(t) {
         if (s.x < -4) s.x = W + 4;
         if (s.y > H + 4) { s.y = -4; s.x = Math.random() * W; }
 
+        // BEAT IGNITION: a wavefront passing over this star lights it up — smooth dt-based ramp so the
+        // flash travels across the sky with the beat; lit decays back off between waves (~450ms).
+        for (const wv of beatWaves) {
+            if (Math.abs(s.x - wv.x) < 60) s.lit = Math.min(1, s.lit + wv.strength * (dt / 90));
+        }
+        s.lit *= Math.exp(-dt / 450);
+
         // rhythmic fade: each star breathes with a personal offset of the music swell —
         // target swings 0..1, and presence chases it slowly enough to be a graceful fade
         const breathe = 0.5 + 0.5 * Math.sin(t / 2400 * s.breathRate + s.breathPhase);
-        const targetPresence = Math.max(0, Math.min(1, swell * (0.35 + breathe * 0.9) - 0.1));
+        const targetPresence = Math.max(0, Math.min(1, swell * (0.35 + breathe * 0.9) - 0.1 + s.lit * 0.8));
         s.presence += (targetPresence - s.presence) * Math.min(1, dt / 600); // ~600ms fade time constant
 
-        if (s.presence < 0.02) continue; // fully faded — skip draw, nothing pops in/out
+        if (s.presence < 0.02 && s.lit < 0.02) continue; // fully faded — skip draw, nothing pops in/out
 
         const tw = 0.35 + 0.25 * Math.sin(t / 1600 * s.speed + s.phase);
-        ctx.globalAlpha = Math.min(1, tw * skyState.starAlpha * s.presence);
-        ctx.fillStyle = s.tint || s.color;
-        ctx.font = (s.size + audioLevel * 3) + 'px ui-monospace, monospace';
+        ctx.globalAlpha = Math.min(1, (tw + s.lit * 0.9) * skyState.starAlpha * Math.max(s.presence, s.lit));
+        ctx.fillStyle = s.lit > 0.5 ? '#f6c177' : (s.tint || s.color); // lit stars flare warm gold
+        ctx.font = ((s.size + audioLevel * 3) * (1 + s.lit * 0.4)) + 'px ui-monospace, monospace';
         ctx.fillText(s.ch, s.x, s.y);
     }
 
@@ -911,20 +944,35 @@ function renderVolume(pct) {
         'vol ' + '#'.repeat(n).padEnd(w, '.') + ' ' + String(Math.round(pct)).padStart(3) + '%';
 }
 
-// ————— calm visualizer while playing —————
-const VIZ_CHARS = ['▁', '▂', '▃', '▅', '▇', '▅', '▃', '▂'];
+// ————— ascii visualizer — REAL audio history, not a fake scroll —————
+// Each incoming audio-level event is pushed onto a small ring buffer; the meter renders that history
+// as block glyphs. The bar shows actual loudness over the last ~270ms of sound — on beats you see
+// the kicks hit. No frame-count animation anywhere.
+const VIZ_CHARS = ['▁', '▂', '▃', '▅', '▇', '▄'];
+const vizHistory = []; // { level, time } — recent audio levels with arrival timestamps
+
+function pushVizLevel(level, now) {
+    vizHistory.push({ level, time: now });
+    if (vizHistory.length > 12) vizHistory.shift();
+}
+
 function tickVisualizer() {
     const el = document.getElementById('visualizer');
     if (!currentTrack || currentTrack.status !== 'Playing') {
-        el.textContent = '─'.repeat(el.textContent.length || 9);
+        el.textContent = '─'.repeat(12);
         return;
     }
-    vizFrame++;
+    const now = performance.now();
     let s = '';
-    for (let i = 0; i < 12; i++) {
-        s += VIZ_CHARS[(vizFrame + i * 3) % VIZ_CHARS.length];
+    // right-to-left: newest sample on the right, oldest on the left (reads like a strip chart)
+    for (let i = vizHistory.length - 1; i >= 0; i--) {
+        const h = vizHistory[i];
+        // age fade: samples older than ~300ms drop toward flat — the bar trails off instead of freezing
+        const fresh = Math.max(0.25, 1 - (now - h.time) / 400);
+        const gIdx = Math.floor(h.level * VIZ_CHARS.length * fresh);
+        s += VIZ_CHARS[Math.min(VIZ_CHARS.length - 1, Math.max(0, gIdx))];
     }
-    el.textContent = s;
+    el.textContent = s.padStart(12, '─');
 }
 
 // ————— commands —————
