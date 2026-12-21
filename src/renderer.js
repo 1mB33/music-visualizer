@@ -933,6 +933,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshTimer = setInterval(refreshData, 3000);
     setInterval(tickProgress, 1000);
     setInterval(tickVisualizer, 250);
+    setInterval(tickSpectrum, 50);
     setInterval(tickUptime, 1000);
 
     setTimeout(() => toast('welcome to the night sky ✦ press m for moon mood', 3200), 900);
@@ -962,8 +963,8 @@ function updateUI(t) {
     document.getElementById('albumName').textContent = t.album || '\u00a0';
     document.getElementById('playerName').textContent = t.player || '?';
 
-    const vinyl = document.getElementById('vinyl');
-    vinyl.classList.toggle('playing', t.status === 'Playing');
+    const eq = document.getElementById('eq');
+    eq.classList.toggle('playing', t.status === 'Playing');
     renderProgress(t.progressMs || 0, t.durationMs || 0);
 
     if (t.volume !== null && t.volume !== undefined) {
@@ -1017,6 +1018,37 @@ const vizHistory = []; // { level, time } — recent audio levels with arrival t
 function pushVizLevel(level, now) {
     vizHistory.push({ level, time: now });
     if (vizHistory.length > 12) vizHistory.shift();
+}
+
+// ————— live spectrum strip (stage left) — same real history as the strip-chart meter —————
+// Bars are rebuilt from vizHistory on a fixed ~50ms UI cadence; heights ride CSS transitions so the
+// 20Hz refresh reads smooth. Idle → flat stubs; paused → history decays and bars sink back down.
+const EQ_BARS = 13;
+const EQ_HEIGHT_MAX = 46;      // px — matches the vinyl block's old footprint
+const eqBars = [];             // lazily built <span> children of #eq
+
+function tickSpectrum() {
+    const el = document.getElementById('eq');
+    if (!eqBars.length) {
+        for (let i = 0; i < EQ_BARS; i++) {
+            const s = document.createElement('span');
+            el.appendChild(s);
+            eqBars.push(s);
+        }
+    }
+    const playing = currentTrack && currentTrack.status === 'Playing';
+    const now = performance.now();
+    // spread the ~12 history samples across 13 bars: newest sample → tallest (right), oldest → left
+    for (let i = 0; i < EQ_BARS; i++) {
+        const h = vizHistory[vizHistory.length - 1 - Math.min(i, vizHistory.length - 1)];
+        let frac = 0;
+        if (playing && h) {
+            // age fade like the strip chart: stale samples sink toward the floor instead of freezing tall
+            const fresh = Math.max(0.25, 1 - (now - h.time) / 400);
+            frac = Math.min(1, h.level * fresh);
+        }
+        eqBars[i].style.height = Math.max(3, Math.round(frac * EQ_HEIGHT_MAX)) + 'px';
+    }
 }
 
 function tickVisualizer() {

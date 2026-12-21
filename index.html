@@ -92,16 +92,17 @@
         /* ————— now playing — everything on one stage ————— */
         .stage { display: flex; gap: 26px; align-items: center; padding: 0; }
 
-        .vinyl {
-            font-size: 10.5px; line-height: 1.15;
-            min-width: 17ch; text-align: center; user-select: none;
-            color: var(--iris); transition: color .5s ease;
+        /* live spectrum strip — real audio history from the pipewire tap, not a fake animation */
+        .eq {
+            width: 17ch; display: flex; align-items: flex-end; justify-content: center; gap: 2px;
+            user-select: none; padding: 2px 0;
         }
-        .vinyl.playing { color: var(--gold); animation: vinylGlow 3.5s ease-in-out infinite; }
-        @keyframes vinylGlow {
-            0%, 100% { text-shadow: 0 0 4px rgba(246,193,119,.25); }
-            50%      { text-shadow: 0 0 10px rgba(235,111,146,.35); }
+        .eq span {
+            display: block; width: 1ch; border-radius: 2px 2px 0 0;
+            background: linear-gradient(180deg, var(--gold) 0%, var(--iris) 55%, var(--pine) 100%);
+            transition: height .08s linear;   /* smooths the ~20Hz refresh — no per-frame JS flicker */
         }
+        .eq.playing span { filter: drop-shadow(0 0 4px rgba(196,167,231,.45)); }
 
         .meta { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
 
@@ -155,9 +156,9 @@
         }
         .moon-readout.show { opacity: .85; }
 
-        /* full moon fire mode — banner + vinyl catch embers */
+        /* full moon fire mode — banner + spectrum catch embers */
         body.fire .banner { color: #f6c177; text-shadow: 0 0 8px rgba(246,193,119,.6), 0 0 20px rgba(235,111,146,.4); }
-        body.fire .vinyl.playing { color: #eb6f92; }
+        body.fire .eq.playing span { background: linear-gradient(180deg, #f6c177 0%, var(--love) 60%, #eb6f92 100%); filter: drop-shadow(0 0 5px rgba(235,111,146,.55)); }
 
         /* ————— statusbar + hints ————— */
         .statusbar { display: flex; justify-content: space-between; font-size: 13px; color: var(--subtle); user-select: none; }
@@ -211,13 +212,10 @@
             </div>
 
             <div class="stage">
-                <pre class="vinyl" id="vinyl">   .-""".
-   /       \
-  |   ( )   |
-  |    o    |
-   \       /
-    '-...-'</pre>
+                <!-- live spectrum strip: heights driven by real audio history, updated by renderer.js -->
+                <div class="eq" id="eq"></div>
 
+                <div class="meta">
                 <div class="meta">
                     <div class="title-line"><span class="field-label">▶</span><span id="trackName">—</span></div>
                     <div class="artist-line"><span class="field-label">│</span><span id="artistName">no player found</span></div>
