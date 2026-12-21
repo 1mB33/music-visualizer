@@ -495,27 +495,29 @@ function drawCity(t, dt) {
 }
 
 // draw the web-sourced skyline as a distant, depth-cued layer: smaller glyphs, faint ink, sitting
-// just ABOVE the foreground city so the two layers overlap into a 3D-ish horizon. Brightness follows
-// the moon phase; no per-frame randomness — it's a static print that merely breathes with the sky.
-// The pattern is tiled horizontally across the full window width so the city reads as stretching away.
+// just BEHIND the foreground city so rooftops peek out. Brightness follows the moon phase; no
+// per-frame randomness — it's a static print that merely breathes with the sky.
 function drawDistantSkyline() {
     const W = window.innerWidth, H = window.innerHeight;
     const fontSize = 6; // smaller than the foreground's 9px → reads as far away
     const lineH = fontSize * 1.05;
     const charW = fontSize * 0.6;
     const rows = SKYLINE_ART.split('\n').filter(r => r.trim().length);
-    const baseY = H - (CITY_HEIGHT_MAX + 2) * fontSize * 1.15; // tucked behind the foreground roofs
+    
+    // place it behind the foreground rooftops — baseY matches drawCity's bottom, slightly elevated
+    const fgLineH = 9 * 1.15; // foreground line height from drawCity()
+    const baseY = H - 2 - (CITY_HEIGHT_MAX * fgLineH * 0.3); // sits about 1/3 up the foreground towers
 
     ctx.font = `${fontSize}px ui-monospace, monospace`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
     ctx.shadowBlur = 0;
     ctx.fillStyle = lerpHex('#2a2740', '#4a4668', skyState.cityLight * 0.5);
-    ctx.globalAlpha = 0.35 + skyState.cityLight * 0.2;
+    ctx.globalAlpha = 0.4 + skyState.cityLight * 0.3; // a touch brighter so it's visible behind the foreground
 
     // tile the pattern: measure its natural width, repeat it edge-to-edge with a small gap
     const patternW = Math.max(...rows.map(r => r.length)) * charW;
-    const gap = charW * 6; // breathing room between repeats so seams aren't obvious
+    const gap = charW * 4; // tighter spacing — reads as continuous city, not floating islands
     const tiles = Math.ceil((W + gap) / (patternW + gap));
     for (let r = 0; r < rows.length; r++) {
         const y = baseY - (rows.length - r - 1) * lineH;
