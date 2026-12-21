@@ -1,20 +1,31 @@
 const { ipcRenderer } = require('electron');
 
-// ═════════ ASCII skyline artwork — clean distant-horizon silhouette. Bold geometric towers, solid
-// blocky shapes that stay readable at small sizes. No nested pipes or noisy detail — just a skyline.
+// ═════════ Distant horizon skyline — sourced ASCII art, alt.ascii-art archive via asciiart.eu
+// (Manish Gupta, 1994, "City Skyline", 77 wide; mirrored unchanged, credit retained per archive).
+// Real line-drawn architecture: spires, window grids, rooftop detail. Reads as a city because it IS one.
 const SKYLINE_ART = String.raw`
-                     ▄▄                          ▄▄▄                    ▄▄
-                   ▄████▄        ▄█            ███████              ▄████▄
-                  ███████       ███           █████████            ███████
-                 █████████      ████          ██████████          █████████
-                ███████████     █████         ████████████        ██████████
-               █████████████    ██████        █████████████      ████████████
-              ███████████████   ███████       ███████████████    █████████████
-             ████████████████  ████████       ████████████████  ██████████████
-            ██████████████████ ██████████     ██████████████████ ███████████████
-           ████████████████████▄██████████▄  ▄██████████████████▄███████████████▄
-          ████████████████████████████████████████████████████████████████████████
-         ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                                                                    ||
+         *           +                 ___+                         ||
+      ___|+__   _____|               /! # !                   ______||______
+     | ''''' |\|     |\             !;! # !   ----------      \= = = = = = /
+_________''''' | \  /|\|,\          !;! # !_/|"'"'"'"'"'|      \-_-_-_-_-_/
+.........|\''' |-.\/ !:\,,\         !;! /|%/"|"'"'"'"'"'|         \|  |/
+.........| \'' |-..\ |":|,|         !;!|%||""|"'"'"'"'"'|          |o |
+.........|O \' |-.._|!:"!,|         !;!|%||""|"'"'"'"'"'|          |  |
+.........|\O \ |-.._||":|,/         \;!|%/|""|"'"'"'"'"'!________  | o|
+.........|O\O| |-.._|!:"|/           \!||.|""|"'"/|: !! :: !! :: | |  |
+.........|\O\|_|-.._||" /             \||.|""|"'/:|: !! :: !! :: | |o |
+.........|O\O|.\-.._|!:/               \|.|""|"/::|: !! :: !! :: | |  |
+.........|\O\|:.\.._||/                 \ |""|/:::|: !! :: !! :: | | o|
+.........|O\O|.:.| //                    \|""|::::|: !! :: !! :: | |  |
+.........|\O\|:.:|//                      \\|::::|: !! :: !! :: |__________
+.........|O\O|.://                         \\|::::|: !! :: !! :: |O O O O O
+.........|\O\| //                           \\::::|: !! :: !! :: | o o o o o
+.........|O:O|//                             \\:::|: !! :: !! :: |O O O O O
+.........|: //                                \\::|: !! :: !! :: | o o o o o
+.........| //                                  \\:|: !! :: !! :: |O O O O O
+_________|//                                    \\|______________|_o_o_o_o_o
+===========                                      \==========================
 `;
 
 // ═════════ figlet "small" font — SPOTIFIVI on purpose. The Y keeps its tall stem. covfefe approved. ═════════
@@ -317,8 +328,8 @@ function spawnRocket(fromX) {
 const crackles = []; // { x, y, until } — active bursts still throwing sparks
 
 function burstFirework(x, y) {
-    const count = 50 + Math.floor(Math.random() * 26);   // dense shell — a proper fireball of sparks
-    for (let i = 0; i < count && sparks.length < 700; i++) {
+    const count = 26 + Math.floor(Math.random() * 12);   // tighter shell — full but cheap to render
+    for (let i = 0; i < count && sparks.length < 350; i++) {
         // upward fan: mostly straight up, spread ±~55° with jitter → plume shape that rises first
         const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.9;
         const sp = 2.4 + Math.random() * 4.4;            // varied speeds → soft-edged flame cone
@@ -486,6 +497,7 @@ function drawCity(t, dt) {
 // draw the web-sourced skyline as a distant, depth-cued layer: smaller glyphs, faint ink, sitting
 // just ABOVE the foreground city so the two layers overlap into a 3D-ish horizon. Brightness follows
 // the moon phase; no per-frame randomness — it's a static print that merely breathes with the sky.
+// The pattern is tiled horizontally across the full window width so the city reads as stretching away.
 function drawDistantSkyline() {
     const W = window.innerWidth, H = window.innerHeight;
     const fontSize = 6; // smaller than the foreground's 9px → reads as far away
@@ -501,10 +513,16 @@ function drawDistantSkyline() {
     ctx.fillStyle = lerpHex('#2a2740', '#4a4668', skyState.cityLight * 0.5);
     ctx.globalAlpha = 0.35 + skyState.cityLight * 0.2;
 
-    const xStart = Math.max(0, (W - rows[0].length * charW) / 2);
+    // tile the pattern: measure its natural width, repeat it edge-to-edge with a small gap
+    const patternW = Math.max(...rows.map(r => r.length)) * charW;
+    const gap = charW * 6; // breathing room between repeats so seams aren't obvious
+    const tiles = Math.ceil((W + gap) / (patternW + gap));
     for (let r = 0; r < rows.length; r++) {
         const y = baseY - (rows.length - r - 1) * lineH;
-        ctx.fillText(rows[r], xStart, y); // whole row in one call — cheap and flicker-free
+        for (let t = 0; t < tiles; t++) {
+            const x = t * (patternW + gap);
+            ctx.fillText(rows[r], x, y); // whole row in one call — cheap and flicker-free
+        }
     }
     ctx.globalAlpha = 1;
 }
@@ -643,7 +661,7 @@ function skyLoop(t) {
     // Rockets climb from behind the roofs and burst into gravity-driven sparks; between shells nothing burns.
     if (moonIdx === 4) {
         const rate = Math.max(350, 1600 - audioLevel * 2200); // louder music → more frequent shells
-        if (t > nextFireworkAt && rockets.length < 4 && sparks.length < 260) {
+        if (t > nextFireworkAt && rockets.length < 4 && sparks.length < 200) {
             spawnRocket();
             nextFireworkAt = t + rate;
         }
@@ -657,8 +675,7 @@ function skyLoop(t) {
         r.y += r.vy * dtf;
         ctx.globalAlpha = 0.85;
         ctx.fillStyle = r.color;
-        ctx.shadowColor = r.color;
-        ctx.shadowBlur = 7;
+        // no shadowBlur on rockets either — one glyph at a time, glow comes from color alone
         ctx.font = r.size + 'px ui-monospace, monospace';
         ctx.fillText('✦', r.x, r.y);          // the climb: one bright glyph, hot core
     }
@@ -679,8 +696,8 @@ function skyLoop(t) {
         const flicker = 0.75 + 0.25 * Math.sin(t / 60 + p.seed * 7);
         ctx.globalAlpha = (lifeT < 0.12 ? lifeT / 0.12 : 1 - (lifeT - 0.12) / 0.88) * flicker;
         ctx.fillStyle = emberColor(lifeT);
-        ctx.shadowColor = emberColor(lifeT);
-        ctx.shadowBlur = 5;
+        // no per-spark shadowBlur — Canvas Gaussian blur on every glyph was the main frame cost.
+        // The precomputed ember palette + twinkle still reads as glowing fire without it.
         ctx.font = p.size + 'px ui-monospace, monospace';
         ctx.fillText(p.ch, p.x, p.y);
     }
@@ -689,7 +706,7 @@ function skyLoop(t) {
     for (let i = crackles.length - 1; i >= 0; i--) {
         const c = crackles[i];
         if (t > c.until) { crackles.splice(i, 1); continue; }
-        if (sparks.length < 650 && Math.random() < 0.35) {
+        if (sparks.length < 350 && Math.random() < 0.25) {
             const ang = -Math.PI / 2 + (Math.random() - 0.5) * 2.4; // mostly up, wider scatter
             const sp = 0.8 + Math.random() * 1.8;                   // slow dribble — fire crackling
             sparks.push({
