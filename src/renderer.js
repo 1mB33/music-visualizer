@@ -1,30 +1,20 @@
 const { ipcRenderer } = require('electron');
 
-// ═════════ ASCII skyline artwork — classic cityscape, sourced & adapted from ascii-art-archive.net's
-// "buildings" collection (ASCII art freely shareable for non-commercial use). Trimmed of its noisy
-// lower block so it reads as a clean horizon skyline; drawn with perspective depth layering below.
+// ═════════ ASCII skyline artwork — clean distant-horizon silhouette. Bold geometric towers, solid
+// blocky shapes that stay readable at small sizes. No nested pipes or noisy detail — just a skyline.
 const SKYLINE_ART = String.raw`
-                                            __
-                                       _   |  |
-                                      |_) _|  |_____
-                                 ___ _| | |  |     |    ___      __
-                                |_  | _ | |  |  ___|___|   |    |  |
-                                | |_| _|-|  | | |_  |  |___|____|  |___
-                       _____    |  _  _ |-|  | |  _|  |_  |  | |_   _ |
-                      |_   _|   | |_ _|-| |  |_| |_   __|_|__| |_| | ||
-                      | | |     |  _  _| |  |  _    | |_  |  |  _  |_||
-                     _| |_|_____|_| |_ |_| _| |_   _||  _|_|__|_|___||
-                    |_   _         _   |   |     | |  _|           | |
-                    | | (_)   ___ |_|_ |___|  ___| | |_    _____   |_|
-                    |_|     |_  |     | |  | |_  |_____|  |_   _|
-                     __      |_ |_|___|_|__| |_  |       | | |
-                   |_  |          |                 ___   | |_|
-                     | |_  ______ | ____  ______   |_  |  |
-                    _|  | |_    ||_  |  ||_    |   _|_|__|____
-                   |_   |___|   |___|  ||__|   |__|            |
-                     |_________|      ||     | |_  |   _____   |_|
-                       |   ______|____|___   |_  | |__|_    |
-                       |__|                |__|_|____|   |__|
+                     ▄▄                          ▄▄▄                    ▄▄
+                   ▄████▄        ▄█            ███████              ▄████▄
+                  ███████       ███           █████████            ███████
+                 █████████      ████          ██████████          █████████
+                ███████████     █████         ████████████        ██████████
+               █████████████    ██████        █████████████      ████████████
+              ███████████████   ███████       ███████████████    █████████████
+             ████████████████  ████████       ████████████████  ██████████████
+            ██████████████████ ██████████     ██████████████████ ███████████████
+           ████████████████████▄██████████▄  ▄██████████████████▄███████████████▄
+          ████████████████████████████████████████████████████████████████████████
+         ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 `;
 
 // ═════════ figlet "small" font — SPOTIFIVI on purpose. The Y keeps its tall stem. covfefe approved. ═════════
@@ -346,11 +336,14 @@ function burstFirework(x, y) {
     crackles.push({ x, y, until: performance.now() + 550 }); // fire keeps sputtering after the pop
 }
 
-// spark color by remaining life fraction: hot gold → orange → dull ember red (flame cooling)
+// spark color by remaining life fraction — precomputed strings (no per-frame concat in the hot loop)
+const EMBER_HOT = '#f6c177';   // freshly burst, white-hot gold
+const EMBER_MID = '#ff9e64';   // cooling to orange
+const EMBER_DEAD = '#eb6f92';  // dying embers — rose-red fade-out
 function emberColor(lifeT) {
-    if (lifeT < 0.35) return '#f6c177';                 // freshly burst, white-hot gold
-    if (lifeT < 0.65) return '#ff9e64';                // cooling to orange
-    return '#eb6f92';                                  // dying embers — rose-red fade-out
+    if (lifeT < 0.35) return EMBER_HOT;
+    if (lifeT < 0.65) return EMBER_MID;
+    return EMBER_DEAD;
 }
 
 // ═════════ ASCII city — procedurally generated skyline: varied towers, rooftop antennas/tanks,
