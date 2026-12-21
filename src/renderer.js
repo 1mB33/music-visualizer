@@ -932,7 +932,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshData();
     refreshTimer = setInterval(refreshData, 3000);
     setInterval(tickProgress, 1000);
-    setInterval(tickVisualizer, 250);
+    setInterval(tickStats, 500);
     setInterval(tickSpectrum, 50);
     setInterval(tickUptime, 1000);
 
@@ -1008,11 +1008,7 @@ function renderVolume(pct) {
         'vol ' + '#'.repeat(n).padEnd(w, '.') + ' ' + String(Math.round(pct)).padStart(3) + '%';
 }
 
-// ————— ascii visualizer — REAL audio history, not a fake scroll —————
-// Each incoming audio-level event is pushed onto a small ring buffer; the meter renders that history
-// as block glyphs. The bar shows actual loudness over the last ~270ms of sound — on beats you see
-// the kicks hit. No frame-count animation anywhere.
-const VIZ_CHARS = ['▁', '▂', '▃', '▅', '▇', '▄'];
+// ————— audio history ring buffer — feeds the live spectrum strip below —————
 const vizHistory = []; // { level, time } — recent audio levels with arrival timestamps
 
 function pushVizLevel(level, now) {
@@ -1020,11 +1016,11 @@ function pushVizLevel(level, now) {
     if (vizHistory.length > 12) vizHistory.shift();
 }
 
-// ————— live spectrum strip (stage left) — same real history as the strip-chart meter —————
+// ————— live spectrum strip (stage left) — real audio history as bars —————
 // Bars are rebuilt from vizHistory on a fixed ~50ms UI cadence; heights ride CSS transitions so the
 // 20Hz refresh reads smooth. Idle → flat stubs; paused → history decays and bars sink back down.
 const EQ_BARS = 13;
-const EQ_HEIGHT_MAX = 46;      // px — matches the vinyl block's old footprint
+const EQ_HEIGHT_MAX = 46;      // px — matches the old vinyl block's footprint
 const eqBars = [];             // lazily built <span> children of #eq
 
 function tickSpectrum() {
@@ -1051,23 +1047,38 @@ function tickSpectrum() {
     }
 }
 
-function tickVisualizer() {
-    const el = document.getElementById('visualizer');
-    if (!currentTrack || currentTrack.status !== 'Playing') {
-        el.textContent = '─'.repeat(12);
-        return;
+// ————— compact playback stats: level meter · beats detected · time on track —————
+// Replaces the old strip-chart visualizer. All values come from existing state — no new timers or
+// fake data. Beat counter rides onset.lastAt (real transient detector), not a made-up cadence.
+const LEVEL_BAR = 10;
+
+function tickStats() {
+    const el = document.getElementById('playStats');
+    if (!currentTrack) { el.textContent = ''; return; }
+    const playing = currentTrack.status === 'Playing';
+    // live level bar from the smoothed audio-level stream
+    const filled = Math.round(Math.min(1, audioLevel) * LEVEL_BAR);
+    let s = '#'.repeat(filled).padEnd(LEVEL_BAR, '.') + ' lv';
+    // beats since this track started (reset when the track changes; status payload has no id)
+    const trackKey = currentTrack.name + '|' + currentTrack.artist;
+    if (!tickStats.beatTrack || tickStats.beatTrack !== trackKey) {
+        tickStats.beatTrack = trackKey;
+        tickStats.beats = 0;
+        tickStats.lastOnset = 0;
     }
-    const now = performance.now();
-    let s = '';
-    // right-to-left: newest sample on the right, oldest on the left (reads like a strip chart)
-    for (let i = vizHistory.length - 1; i >= 0; i--) {
-        const h = vizHistory[i];
-        // age fade: samples older than ~300ms drop toward flat — the bar trails off instead of freezing
-        const fresh = Math.max(0.25, 1 - (now - h.time) / 400);
-        const gIdx = Math.floor(h.level * VIZ_CHARS.length * fresh);
-        s += VIZ_CHARS[Math.min(VIZ_CHARS.length - 1, Math.max(0, gIdx))];
+    if (playing && onset.lastAt > tickStats.lastOnset) {
+        tickStats.lastOnset = onset.lastAt;
+        tickStats.beats++;
     }
-    el.textContent = s.padStart(12, '─');
+    s += ` · ♪${tickStats.beats}`;
+    // runtime since we got the track, capped by real duration — pauses don't inflate it
+    if (playing && currentTrack.durationMs) {
+        const total = Math.floor(currentTrack.durationMs / 1000);
+        s += ' · ' + fmtClock(localProgressMs).padStart(5) + '/' + fmtClock(currentTrack.durationMs);
+    } else if (!playing && currentTrack.durationMs) {
+        s += ' · ⏸';
+    }
+    el.textContent = s;
 }
 
 // ————— commands —————
