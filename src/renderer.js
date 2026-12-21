@@ -149,6 +149,9 @@ function cycleSensitivity(dir) {
 
 // adaptive onset detection — window length follows the music's own rhythm, never a fixed ms gap
 const onset = { hist: [], mean: 0.15, prevAbove: false, lastAt: 0 };
+let lastOnset = 0;      // timestamp of most recent detected beat (drives punch envelopes)
+let lastBeatStrength = 0; // strength of that hit (0..1), for scaling the visual response
+let raveBeatFlag = false; // one-shot: "a beat happened since the last render frame" for full-moon rave bursts
 
 ipcRenderer.on('audio-level', (e, level) => {
     // slow reference mean (~2s window at ~45 events/s) — adapts to quiet/loud tracks on its own
@@ -164,6 +167,9 @@ ipcRenderer.on('audio-level', (e, level) => {
         // refractory = 180ms (faster than any danceable beat), not a fixed beat cadence
         if (now - onset.lastAt > 180) {
             onset.lastAt = now;
+            lastOnset = now;                       // punch envelope reference for EQ/stars/city
+            lastBeatStrength = Math.min(1, delta * 6 + level * 0.4); // sharper jump → bigger punch
+            raveBeatFlag = true;                  // one-shot latch consumed by the full-moon rave block
             bassPush = Math.min(1, bassPush + 0.6);
             const n = 2 + Math.round(level * 8); // gentle trickle on the beat — no random confetti spill
             for (let i = 0; i < n && streaks.length < 14; i++) spawnStreak(moonIdx === 4, level);
@@ -311,10 +317,13 @@ function spawnRocket(fromX) {
     rockets.push({
         x: fromX !== undefined ? fromX : W * (0.12 + Math.random() * 0.76),
         y: H - 8,                                    // launch point behind the roofline
-        vy: -(5.2 + Math.random() * 2.4),           // climb speed px/frame
+        vy: -(9 + Math.random() * 3.5),            // climb speed px/frame — fast so the burst lands high on a short fuse
         vx: (Math.random() - 0.5) * 1.1,            // slight drift
         born: performance.now(),
-        fuse: 650 + Math.random() * 750,            // ms until it bursts mid-flight
+        // short fuse: the burst must LAND near the kick that launched it. Rockets climb ~6px/frame,
+        // so ~250-450ms puts the pop at a sensible height while still feeling beat-locked (the old
+        // 650-1400ms fuse made shells detonate 1-3 beats after their trigger).
+        fuse: 250 + Math.random() * 200,            // ms until it bursts mid-flight
         color: ['#f6c177', '#eb6f92', '#ebbcba'][Math.floor(Math.random() * 3)],
         size: 8 + Math.random() * 4
     });
@@ -596,6 +605,8 @@ function skyLoop(t) {
     // ── stars: velocity integration + music-driven rhythmic fade ──
     const swell = 0.35 + audioLevel * 0.65;
     const litFloor = dropGlow * 0.35;
+    // beat envelope shared by all stars (set in the audio handler on each detected onset, decays ~350ms)
+    const starPunch = lastOnset ? Math.exp(-Math.max(0, t - lastOnset) / 280) : 0;
     for (let i = stars.length - 1; i >= 0; i--) {
         const s = stars[i];
         
@@ -622,10 +633,17 @@ function skyLoop(t) {
         // steady glow instead of fading out entirely between breaths.
         const breathe = 0.5 + 0.5 * Math.sin(t / 2400 * s.breathRate + s.breathPhase);
         let targetPresence = swell * (0.55 + breathe * 0.7) - 0.15 + s.lit * 0.8 + dropGlow * 0.3;
+        // beat punch: stars surge on EVERY detected kick, not just when a wave front happens to pass.
+        // starPunch is the shared onset envelope (exponential decay from lastOnset), so this stays
+        // locked to the track's actual rhythm instead of an idle breathing clock.
+        targetPresence += starPunch * 0.35;
         const minPresence = 0.2 + swell * 0.35; // never fully vanish while music plays
         if (targetPresence < minPresence) targetPresence = minPresence;
         else if (targetPresence > 1) targetPresence = 1;
-        s.presence += (targetPresence - s.presence) * Math.min(1, dt / 600);
+        // asymmetric attack: brighten FAST on a hit (~120ms), relax gently between them (~450ms).
+        // The old symmetric dt/600 lerp was slower than a kick-to-kick gap, so beat flashes smeared.
+        const rise = targetPresence > s.presence;
+        s.presence += (targetPresence - s.presence) * Math.min(1, dt / (rise ? 120 : 450));
 
         if (s.presence < 0.02 && s.lit < 0.02) continue;
 
@@ -634,8 +652,9 @@ function skyLoop(t) {
         ctx.globalAlpha = Math.min(1, Math.max(s.presence * 0.85, s.lit));
         ctx.fillStyle = s.lit > 0.5 ? '#f6c177' : (s.tint || s.color);
         
-        // cached font bucketing for speed (identity-indexed, sizes 8..30)
-        const szBucket = Math.min(30, Math.max(8, Math.round((s.size + audioLevel * 3) * (1 + s.lit * 0.4))));
+        // cached font bucketing for speed (identity-indexed, sizes 8..30). Beat punch swells the glyph
+        // briefly so kicks read as an actual pulse, not just a brightness bump.
+        const szBucket = Math.min(30, Math.max(8, Math.round((s.size + audioLevel * 3) * (1 + s.lit * 0.4 + starPunch * 0.25))));
         ctx.font = starFonts[szBucket];
         ctx.fillText(s.ch, s.x, s.y);
     }
@@ -732,15 +751,16 @@ function skyLoop(t) {
     if (moonIdx === 4 && bassPush > 0.65) {
         const rave = Math.min(1, (bassPush - 0.65) / 0.35); // 0..1 — only hard kicks reach full tackiness
 
-        // gust of fire on the drop: extra rockets launched straight from the roofline (capped puff)
-        if (rockets.length < 5 && sparks.length < 300) {
+        // gust of fire on the drop: extra rockets launched straight from the roofline. Fires ONCE per
+        // detected onset (raveBeatFlag, set in the audio handler), not every frame while bassPush stays
+        // high — so launches land ON beats. The old code re-spawned ~24 times per beat = continuous launch.
+        if (raveBeatFlag && rockets.length < 5 && sparks.length < 300) {
             for (let i = 0; i < Math.min(6, 2 + Math.floor(rave * 4)); i++) spawnRocket();
+            // window strobe: hard hits flip extra windows — the city dances. Same once-per-onset gate.
+            if (rave > 0.3) flickerCityWindows(rave);
         }
-
-        // window strobe: hard hits flip extra windows — the city dances. State changes only here
-        // (beat-driven), so between beats there's zero per-frame randomness.
-        if (rave > 0.3) flickerCityWindows(rave);
     }
+    raveBeatFlag = false; // consumed this frame — next pulse waits for the next detected beat
 
 
     // city on the bottom — distant web-art skyline behind, detailed towers in front
@@ -1034,6 +1054,9 @@ function tickSpectrum() {
     }
     const playing = currentTrack && currentTrack.status === 'Playing';
     const now = performance.now();
+    // beat punch envelope (fast attack from the detected onset, ~200ms decay): bars surge on kicks so
+    // they react to the rhythm itself, not just to sustained loudness.
+    const eqPunch = lastOnset ? Math.exp(-Math.max(0, now - lastOnset) / 200) * lastBeatStrength : 0;
     // spread the ~12 history samples across 13 bars: newest sample → tallest (right), oldest → left
     for (let i = 0; i < EQ_BARS; i++) {
         const h = vizHistory[vizHistory.length - 1 - Math.min(i, vizHistory.length - 1)];
@@ -1042,6 +1065,9 @@ function tickSpectrum() {
             // age fade like the strip chart: stale samples sink toward the floor instead of freezing tall
             const fresh = Math.max(0.25, 1 - (now - h.time) / 400);
             frac = Math.min(1, h.level * fresh);
+            // newest bars (right side) get the strongest kick boost — reads as "the bar just hit"
+            const proximity = 1 - i / (EQ_BARS - 1);
+            frac = Math.min(1, frac + eqPunch * 0.55 * (0.4 + proximity * 0.6));
         }
         eqBars[i].style.height = Math.max(3, Math.round(frac * EQ_HEIGHT_MAX)) + 'px';
     }

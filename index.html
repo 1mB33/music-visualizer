@@ -100,7 +100,7 @@
         .eq span {
             display: block; width: 1ch; border-radius: 2px 2px 0 0;
             background: linear-gradient(180deg, var(--gold) 0%, var(--iris) 55%, var(--pine) 100%);
-            transition: height .08s linear;   /* smooths the ~20Hz refresh — no per-frame JS flicker */
+            transition: height 45ms linear;   /* fast rise/fall so beat punches land visibly, still no jitter */
         }
         .eq.playing span { filter: drop-shadow(0 0 4px rgba(196,167,231,.45)); }
 
