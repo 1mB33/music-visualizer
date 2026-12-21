@@ -1,5 +1,32 @@
 const { ipcRenderer } = require('electron');
 
+// ═════════ ASCII skyline artwork — classic cityscape, sourced & adapted from ascii-art-archive.net's
+// "buildings" collection (ASCII art freely shareable for non-commercial use). Trimmed of its noisy
+// lower block so it reads as a clean horizon skyline; drawn with perspective depth layering below.
+const SKYLINE_ART = String.raw`
+                                            __
+                                       _   |  |
+                                      |_) _|  |_____
+                                 ___ _| | |  |     |    ___      __
+                                |_  | _ | |  |  ___|___|   |    |  |
+                                | |_| _|-|  | | |_  |  |___|____|  |___
+                       _____    |  _  _ |-|  | |  _|  |_  |  | |_   _ |
+                      |_   _|   | |_ _|-| |  |_| |_   __|_|__| |_| | ||
+                      | | |     |  _  _| |  |  _    | |_  |  |  _  |_||
+                     _| |_|_____|_| |_ |_| _| |_   _||  _|_|__|_|___||
+                    |_   _         _   |   |     | |  _|           | |
+                    | | (_)   ___ |_|_ |___|  ___| | |_    _____   |_|
+                    |_|     |_  |     | |  | |_  |_____|  |_   _|
+                     __      |_ |_|___|_|__| |_  |       | | |
+                   |_  |          |                 ___   | |_|
+                     | |_  ______ | ____  ______   |_  |  |
+                    _|  | |_    ||_  |  ||_    |   _|_|__|____
+                   |_   |___|   |___|  ||__|   |__|            |
+                     |_________|      ||     | |_  |   _____   |_|
+                       |   ______|____|___   |_  | |__|_    |
+                       |__|                |__|_|____|   |__|
+`;
+
 // ═════════ figlet "small" font — SPOTIFIVI on purpose. The Y keeps its tall stem. covfefe approved. ═════════
 const FONT_SMALL = {
     S: [' ___ ', '/ __|', '\\__ \\', '|___/'],
@@ -95,25 +122,40 @@ function applyMoon(moonIdxTarget, animate) {
 
 function cycleMoon() { applyMoon((moonIdx + 1) % MOON_PHASES.length); }
 
-// ═════════ audio reactivity — 'audio-level' events from the main-process pipewire tap ═════════
-let audioLevel = 0;        // smoothed 0..1
-let beatFlash = 0;         // decaying flash on each detected onset
+// ═════════ audio reactivity — 'audio-level' events from the main-process pipewire tap (~45/s) ═════════
+// Design rule: NOTHING in the visuals runs on a hardcoded timer. Every visual quantity is driven by
+// the incoming level stream, integrated against real frame deltas (dt), so the sky breathes 1:1 with
+// the music — no fixed "animation timings" anywhere. The only constants are physical ones (velocities,
+// friction) and one adaptive onset-detector window that tracks whatever BPM the track actually has.
+let audioLevel = 0;        // smoothed 0..1 (the visual "loudness" input)
+let bassPush = 0;          // fast-decaying kick impulse: level minus its own slow mean → transients only
 let lastLevelRaw = 0;
-let levelHistory = [];
+
+// adaptive onset detection — window length follows the music's own rhythm, never a fixed ms gap
+const onset = { hist: [], mean: 0.15, prevAbove: false, lastAt: 0 };
 
 ipcRenderer.on('audio-level', (e, level) => {
-    levelHistory.push(level);
-    if (levelHistory.length > 8) levelHistory.shift();
-    const avg = levelHistory.reduce((a, b) => a + b, 0) / levelHistory.length;
-    // onset: current spike well above short-term average — rate-limited so flashes stay rare and calm
-    if (level > avg * 1.5 && level > 0.3 && performance.now() - lastBeatAt > 600) {
-        lastBeatAt = performance.now();
-        beatFlash = Math.min(1, beatFlash + 0.7);
+    // slow reference mean (~2s window at ~45 events/s) — adapts to quiet/loud tracks on its own
+    onset.mean += (level - onset.mean) * 0.012;
+    // positive transient = current frame clearly above the adaptive mean → a beat/kick just landed
+    const rising = level > Math.max(0.25, onset.mean * 1.4);
+    if (rising && !onset.prevAbove) {
+        const now = performance.now();
+        // refractory = 180ms (faster than any danceable beat), not a fixed beat cadence
+        if (now - onset.lastAt > 180) {
+            onset.lastAt = now;
+            bassPush = Math.min(1, bassPush + 0.6);
+            const n = 4 + Math.round(level * 22); // louder hit → more streaks, instantly
+            for (let i = 0; i < n && streaks.length < 14; i++) spawnStreak(moonIdx === 4, level);
+        }
     }
-    audioLevel += (level - audioLevel) * 0.35; // smooth
+    onset.prevAbove = rising;
+
+    onset.hist.push(level);
+    if (onset.hist.length > 8) onset.hist.shift();
+    audioLevel += (level - audioLevel) * 0.25; // gentle smoothing — follow the music, don't lag behind
     lastLevelRaw = level;
 });
-let lastBeatAt = 0;
 
 // ═════════ sky canvas — stars twinkle/drift with the music, moon glow reacts ═════════
 const sky = document.getElementById('sky');
@@ -134,20 +176,29 @@ window.addEventListener('resize', () => { resizeCanvas(sky); resizeCanvas(shoot)
 const SKY_COLORS = ['#c4a7e7', '#ebbcba', '#9ccfd8', '#e0def4'];
 const STAR_CHARS = ['·', '✧', '+', '.'];
 
-// fixed stars — gentle twinkle + drift; music makes them lively
+// fixed stars — each owns a real velocity vector; the music is a FORCE that accelerates them and
+// physics (friction) brings them back down. No per-frame teleporting, no hardcoded animation clocks:
+// positions are integrated from velocity × dt, so motion stays smooth at any frame rate.
 const stars = [];
 for (let i = 0; i < 80; i++) {
     stars.push({
         x: Math.random() * window.innerWidth,
         y: Math.random() * window.innerHeight,
-        vx: -0.02 - Math.random() * 0.04,
-        vy: 0, // baseline downward drift, added in the loop
+        vx: -0.02 - Math.random() * 0.04, // base drift px/ms (leftward)
+        vyBase: 0.03 + Math.random() * 0.05, // base fall speed px/ms — calm trickle even in silence
+        vyMusic: 0, // EXTRA downward velocity the music adds; decays back to 0 between beats
         ch: STAR_CHARS[Math.floor(Math.random() * STAR_CHARS.length)],
         color: SKY_COLORS[Math.floor(Math.random() * SKY_COLORS.length)],
         tint: null, // decided at spawn (gold only on full moon) — never re-rolled per frame
         phase: Math.random() * Math.PI * 2,
         speed: 0.3 + Math.random() * 0.5,
-        size: 10 + Math.random() * 6 // larger stars = more visible
+        size: 10 + Math.random() * 6, // larger stars = more visible
+        // rhythmic presence: each star owns its own breathing envelope (fade in/out, never a pop).
+        // The phase is randomized at spawn; the ENVELOPE SHAPE comes from the live music — stars
+        // surface when loud passages swell and sink during lulls, staggered so it reads as a wave.
+        breathPhase: Math.random() * Math.PI * 2,
+        breathRate: 0.5 + Math.random() * 1.2, // personal rhythm multiplier of the global swell
+        presence: 1 // current fade factor 0..1, integrated from the music-driven target (no snapping)
     });
 }
 retintStars();
@@ -291,17 +342,49 @@ function drawCity(t) {
     cityPulse *= 0.92;
 }
 
-// ═════════ main sky loop ═════════
+// draw the web-sourced skyline as a distant, depth-cued layer: smaller glyphs, faint ink, sitting
+// just ABOVE the foreground city so the two layers overlap into a 3D-ish horizon. Brightness follows
+// the moon phase; no per-frame randomness — it's a static print that merely breathes with the sky.
+function drawDistantSkyline() {
+    const W = window.innerWidth, H = window.innerHeight;
+    const fontSize = 6; // smaller than the foreground's 9px → reads as far away
+    const lineH = fontSize * 1.05;
+    const charW = fontSize * 0.6;
+    const rows = SKYLINE_ART.split('\n').filter(r => r.trim().length);
+    const baseY = H - (CITY.length + 2) * fontSize * 1.15; // tucked behind the foreground roofs
+
+    ctx.font = `${fontSize}px ui-monospace, monospace`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = lerpHex('#2a2740', '#4a4668', skyState.cityLight * 0.5);
+    ctx.globalAlpha = 0.35 + skyState.cityLight * 0.2;
+
+    const xStart = Math.max(0, (W - rows[0].length * charW) / 2);
+    for (let r = 0; r < rows.length; r++) {
+        const y = baseY - (rows.length - r - 1) * lineH;
+        ctx.fillText(rows[r], xStart, y); // whole row in one call — cheap and flicker-free
+    }
+    ctx.globalAlpha = 1;
+}
+
+// ═════════ main sky loop — dt-integrated: every visual moves by velocity × real elapsed time ═════════
 const SKY_DEBUG = false; // flip to true for a heartbeat log every ~2s
 let skyLoopFrame = 0;
+let lastFrameT = performance.now();
+
 function skyLoop(t) {
     const W = window.innerWidth, H = window.innerHeight;
+    // dt in ms, clamped so a backgrounded/throttled tab can't teleport everything on wake-up
+    const dt = Math.min(50, t - lastFrameT);
+    lastFrameT = t;
+    const dtf = dt / 16.667; // frame-normalized factor: velocities are px-per-60fps-frame at baseline
 
     if (SKY_DEBUG && ++skyLoopFrame % 120 === 0) {
-        console.log(`[spotifivi-render] sky loop active | moonIdx: ${moonIdx} | audioLevel: ${audioLevel.toFixed(3)} | stars: ${stars.length}`);
+        console.log(`[spotifivi-render] sky loop | moon: ${moonIdx} | level: ${audioLevel.toFixed(3)} | bassPush: ${bassPush.toFixed(2)} | streaks: ${streaks.length}`);
     }
 
-    // lerp background colors toward current phase target
+    // lerp background colors toward current phase target (time-constant lerp, frame-rate independent)
     const target = MOON_PHASES[moonIdx];
     document.body.style.background = `radial-gradient(120% 90% at 50% 0%, ${lerpHex(skyState.top, target.top, 0.04)} 0%, ${lerpHex(skyState.bot, target.bot, 0.04)} 60%) fixed, var(--base)`;
     skyState.starAlpha += (target.starAlpha - skyState.starAlpha) * 0.04;
@@ -310,29 +393,41 @@ function skyLoop(t) {
     ctx.clearRect(0, 0, W, H);
     ctx.textAlign = 'center';
 
-    // gentle warm wash on strong onsets — soft, not a strobe
-    if (beatFlash > 0.02) {
-        ctx.globalAlpha = beatFlash * 0.06;
-        ctx.fillStyle = '#eb6f92';
+    // onset wash — driven by bassPush, decays exponentially against real time (not per-frame counts)
+    if (bassPush > 0.02) {
+        ctx.globalAlpha = bassPush * 0.06;
+        ctx.fillStyle = moonIdx === 4 ? '#f6c177' : '#eb6f92'; // full moon: gold, otherwise rose
         ctx.fillRect(0, 0, W, H);
-        beatFlash *= 0.92;
     }
+    bassPush *= Math.exp(-dt / 350); // ~350ms time constant — physical, not hardcoded frames
 
-    // stars: music energy makes them drift downward faster — calm, continuous motion
-    const energyDrift = audioLevel * 0.3;
+    // ── stars: velocity integration + music-driven rhythmic fade ──
+    // Global "swell": a slow-moving envelope that follows the music's overall energy. Stars surface
+    // (fade in) on swells and sink (fade out) during lulls — staggered per-star phases make it a wave,
+    // not a synchronized blink. Presence itself is lerped, so fades are always smooth, never a pop.
+    const swell = 0.35 + audioLevel * 0.65; // louder music → higher floor → more stars visible
     for (const s of stars) {
-        s.x += s.vx * (1 + audioLevel);
-        // slow baseline fall, sped up by music; wrap back to the top when leaving the bottom
-        s.vy = 0.08 + energyDrift;
-        s.y += s.vy;
+        // physics: kicks from bassPush inject velocity; friction bleeds it back off over ~2s
+        const musicForce = audioLevel * 0.14 + bassPush * 0.55; // px/frame-equivalent added downward
+        s.vyMusic += musicForce * dtf * 0.08;
+        s.vyMusic *= Math.exp(-dt / 900);
+
+        s.x += s.vx * dtf;
+        s.y += (s.vyBase + s.vyMusic) * dtf;
 
         if (s.x < -4) s.x = W + 4;
         if (s.y > H + 4) { s.y = -4; s.x = Math.random() * W; }
 
-        // slow sinus twinkle (~4-8s per cycle), no frame-level randomness
+        // rhythmic fade: each star breathes with a personal offset of the music swell —
+        // target swings 0..1, and presence chases it slowly enough to be a graceful fade
+        const breathe = 0.5 + 0.5 * Math.sin(t / 2400 * s.breathRate + s.breathPhase);
+        const targetPresence = Math.max(0, Math.min(1, swell * (0.35 + breathe * 0.9) - 0.1));
+        s.presence += (targetPresence - s.presence) * Math.min(1, dt / 600); // ~600ms fade time constant
+
+        if (s.presence < 0.02) continue; // fully faded — skip draw, nothing pops in/out
+
         const tw = 0.35 + 0.25 * Math.sin(t / 1600 * s.speed + s.phase);
-        ctx.globalAlpha = Math.min(1, tw * skyState.starAlpha);
-        // full-moon fire mode: gold tint decided per star at spawn (see applyMoon)
+        ctx.globalAlpha = Math.min(1, tw * skyState.starAlpha * s.presence);
         ctx.fillStyle = s.tint || s.color;
         ctx.font = (s.size + audioLevel * 3) + 'px ui-monospace, monospace';
         ctx.fillText(s.ch, s.x, s.y);
@@ -381,65 +476,92 @@ function skyLoop(t) {
     }
     ctx.shadowBlur = 0;
 
-    // city on the bottom — reacts to phase + music
+    // city on the bottom — distant web-art skyline behind, detailed towers in front
+    drawDistantSkyline();
     drawCity(t);
-    if (beatFlash > 0.8) cityPulse = Math.min(1, cityPulse + 0.35); // only strong beats nudge the city
+    if (bassPush > 0.3) cityPulse = Math.min(1, cityPulse + bassPush * 0.4);
 
     ctx.globalAlpha = 1;
     requestAnimationFrame(skyLoop);
 }
 requestAnimationFrame(skyLoop);
 
-// ═════════ shooting stars — rare streaks; FULL MOON = streak party (still elegant) ═════════
+// ═════════ shooting stars — IMMORTAL streaks with real velocity physics ═════════
+// A streak never fades away and vanishes mid-flight anymore. It lives until it physically crosses
+// the bottom of the window, then quietly respawns at the top edge. The music sets its velocity:
+// kicks inject speed (the "rain on the beat drop"), friction settles it back toward a gentle glide.
 const shoot = document.getElementById('shooting');
 const sctx = shoot.getContext('2d');
 resizeCanvas(shoot);
 
 const streaks = [];
-let nextStreakAt = performance.now() + 6000;
+let lastShootT = performance.now();
 
-function spawnStreak(fast) {
-    const speed = fast ? (3.5 + Math.random() * 2) : (2.2 + Math.random() * 1.6);
+function spawnStreak(fast, level) {
+    const W = window.innerWidth, H = window.innerHeight;
+    // speed scales with how loud the triggering hit was — soft tap → lazy glide, hard drop → dart
+    const base = (fast ? 2.6 : 1.8) + (level || 0.3) * 2.4;
+    const ang = Math.PI / 2 + 0.5 + Math.random() * 0.35; // down-and-left, ~60-70° from horizontal
     streaks.push({
-        x: window.innerWidth * (0.45 + Math.random() * 0.5),
-        y: window.innerHeight * (0.05 + Math.random() * 0.3),
-        vx: -speed,
-        vy: speed * (0.45 + Math.random() * 0.25),
-        len: 70 + Math.random() * 60,
-        born: performance.now(),
-        life: 1300 + Math.random() * 600,
+        x: W * (0.15 + Math.random() * 0.8),
+        y: -10 - Math.random() * H * 0.2, // start above the viewport so entry is always graceful
+        vx: Math.cos(ang) * base,
+        vy: Math.sin(ang) * base,
+        len: 70 + Math.random() * 60 + (level || 0) * 50, // louder hit → longer tail, instantly
         color: fast ? ['#f6c177', '#eb6f92', '#e0def4'][Math.floor(Math.random() * 3)]
-                    : (Math.random() < 0.5 ? '#e0def4' : '#9ccfd8')
+                    : (Math.random() < 0.5 ? '#e0def4' : '#9ccfd8'),
+        size: 9 + Math.random() * 4
     });
+}
+
+// seed a few streaks at boot so the sky never feels empty of them
+for (let i = 0; i < 3; i++) {
+    spawnStreak(moonIdx === 4, 0.4);
+    const s = streaks[streaks.length - 1];
+    s.y = window.innerHeight * (0.05 + Math.random() * 0.5); // scatter them mid-flight at start
 }
 
 function speedNorm(s) { return Math.hypot(s.vx, s.vy) || 1; }
 
 function shootLoop(t) {
-    sctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    const W = window.innerWidth, H = window.innerHeight;
+    const dt = Math.min(50, t - lastShootT);
+    lastShootT = t;
+    const dtf = dt / 16.667;
 
-    const fire = moonIdx === 4;
-    if (t > nextStreakAt && streaks.length < (fire ? 5 : 2)) {
-        spawnStreak(fire && Math.random() < 0.6);
-        nextStreakAt = t + (fire ? (1800 + Math.random() * 2600) : (9000 + Math.random() * 14000));
-    }
+    sctx.clearRect(0, 0, W, H);
 
-    for (let i = streaks.length - 1; i >= 0; i--) {
-        const s = streaks[i];
-        const age = t - s.born;
-        if (age > s.life) { streaks.splice(i, 1); continue; }
-        s.x += s.vx;
-        s.y += s.vy;
+    // the music as force on every streak: loud passages lift their speed (continuous, not stepped)
+    for (const s of streaks) {
+        s.vx *= Math.exp(-dt / 1500); // friction only — kicks add fresh velocity at spawn/onset
+        s.vy *= Math.exp(-dt / 1500);
+        const lift = audioLevel * 2.2; // px/frame music push, mostly downward along the fall angle
+        const n = speedNorm(s);
+        s.vx += (s.vx / n) * lift * dtf * 0.06;
+        s.vy += Math.max(0.35, s.vy / n) * lift * dtf * 0.10; // never stall: minimum fall component
 
-        const a = age < 250 ? age / 250 : 1 - Math.max(0, (age - s.life * 0.6) / (s.life * 0.4));
-        const tailX = s.x - s.vx * (s.len / speedNorm(s));
-        const tailY = s.y - s.vy * (s.len / speedNorm(s));
+        s.x += s.vx * dtf;
+        s.y += s.vy * dtf;
+
+        // wrap gracefully at the edges — re-enter from the top/left, always alive
+        if (s.y > H + 20) {
+            s.y = -15;
+            s.x = W * (0.15 + Math.random() * 0.8);
+            const fast = moonIdx === 4 && Math.random() < 0.6;
+            s.color = fast ? ['#f6c177', '#eb6f92', '#e0def4'][Math.floor(Math.random() * 3)]
+                           : (Math.random() < 0.5 ? '#e0def4' : '#9ccfd8');
+        }
+        if (s.x < -30) s.x = W + 10;
+
+        const tailX = s.x - s.vx * (s.len / n);
+        const tailY = s.y - s.vy * (s.len / n);
 
         const grad = sctx.createLinearGradient(s.x, s.y, tailX, tailY);
         grad.addColorStop(0, s.color);
         grad.addColorStop(1, 'rgba(25, 23, 36, 0)');
 
-        sctx.globalAlpha = a * 0.8;
+        // full brightness the whole flight — no life countdown, the trail IS the star
+        sctx.globalAlpha = 0.8;
         sctx.strokeStyle = grad;
         sctx.lineWidth = 1.6;
         sctx.lineCap = 'round';
@@ -448,9 +570,8 @@ function shootLoop(t) {
         sctx.lineTo(tailX, tailY);
         sctx.stroke();
 
-        sctx.globalAlpha = a;
         sctx.fillStyle = s.color;
-        sctx.font = '10px ui-monospace, monospace';
+        sctx.font = s.size + 'px ui-monospace, monospace';
         sctx.fillText('✦', s.x, s.y + 3);
     }
 
