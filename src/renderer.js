@@ -272,9 +272,11 @@ let dropGlow = 0; // 0..1 current sustained-loudness energy
 
 function updateDropPulse(level, dt) {
     const above = Math.max(0, level - onset.mean);       // how far above the ~2s average we are
-    const target = Math.min(1, above * 3.5);            // scale into 0..1 glow range
-    // attack fast (~150ms), release slow (~900ms) — swells in with the drop, fades out gently after
-    const rate = target > dropGlow ? dt / 150 : dt / 900;
+    // soft-knee curve instead of a linear clamp: gentle rise at first, saturating gradually — no binary ON/OFF
+    const target = 1 - Math.exp(-above * 4.5);
+    // slow attack (~450ms) so single-frame level spikes can't snap it fully on ("randomly ON"),
+    // very slow release (~2s) so it drifts out gently when the loud passage ends
+    const rate = target > dropGlow ? dt / 450 : dt / 2000;
     dropGlow += (target - dropGlow) * Math.min(1, rate);
 }
 
@@ -603,15 +605,19 @@ function skyLoop(t) {
         s.lit = Math.max(s.lit * Math.exp(-dt / 1200), dropGlow * 0.35);
 
         // rhythmic fade: each star breathes with a personal offset of the music swell —
-        // target swings 0..1, and presence chases it slowly enough to be a graceful fade
+        // target swings 0..1, and presence chases it slowly enough to be a graceful fade.
+        // dropGlow lifts a floor so stars stay visible THROUGH drops/lulls between swells — they dim
+        // but never fully vanish while the sky is still warm from loud passages.
         const breathe = 0.5 + 0.5 * Math.sin(t / 2400 * s.breathRate + s.breathPhase);
-        const targetPresence = Math.max(0, Math.min(1, swell * (0.35 + breathe * 0.9) - 0.1 + s.lit * 0.8));
+        const targetPresence = Math.max(0, Math.min(1, swell * (0.35 + breathe * 0.9) - 0.1 + s.lit * 0.8 + dropGlow * 0.3));
         s.presence += (targetPresence - s.presence) * Math.min(1, dt / 600); // ~600ms fade time constant
 
         if (s.presence < 0.02 && s.lit < 0.02) continue; // fully faded — skip draw, nothing pops in/out
 
         const tw = 0.35 + 0.25 * Math.sin(t / 1600 * s.speed + s.phase);
-        ctx.globalAlpha = Math.min(1, (tw + s.lit * 0.9) * skyState.starAlpha * Math.max(s.presence, s.lit));
+        // lit stars keep alpha from dropping below their ignition level — the wave's gold flare never fades to nothing,
+        // just smooths back down; presence handles ambient twinkle
+        ctx.globalAlpha = Math.min(1, Math.max(s.lit * 0.9, (tw + s.lit * 0.9) * skyState.starAlpha * Math.max(s.presence, s.lit)));
         ctx.fillStyle = s.lit > 0.5 ? '#f6c177' : (s.tint || s.color); // lit stars flare warm gold
         ctx.font = ((s.size + audioLevel * 3) * (1 + s.lit * 0.4)) + 'px ui-monospace, monospace';
         ctx.fillText(s.ch, s.x, s.y);
