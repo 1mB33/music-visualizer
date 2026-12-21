@@ -485,7 +485,7 @@ function drawCity(t, dt) {
                 ctx.shadowBlur = 0;
             }
 
-            ctx.globalAlpha = Math.min(1, 0.5 + glow * 0.5);
+            ctx.globalAlpha = 1.0; // full opacity — the foreground is meant to read as solid, not ghostly
             ctx.fillText(ch, x, y);
         }
     }
@@ -513,7 +513,7 @@ function drawDistantSkyline() {
     ctx.textBaseline = 'bottom';
     ctx.shadowBlur = 0;
     ctx.fillStyle = lerpHex('#2a2740', '#4a4668', skyState.cityLight * 0.5);
-    ctx.globalAlpha = 0.4 + skyState.cityLight * 0.3; // a touch brighter so it's visible behind the foreground
+    ctx.globalAlpha = 0.3 + skyState.cityLight * 0.2; // quieter so it's a subtle backdrop, not competing with foreground
 
     // tile the pattern: measure its natural width, repeat it edge-to-edge with a small gap
     const patternW = Math.max(...rows.map(r => r.length)) * charW;
