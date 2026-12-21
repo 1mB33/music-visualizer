@@ -272,23 +272,28 @@ function spawnRocket(fromX) {
 // The burst is a FIRE plume, not a decorative shell: sparks spray up-and-out in a cone (like a
 // bonfire throwing embers), each one decelerating, arcing under gravity and cooling gold → orange
 // → dull ember-red as its life runs out. That temperature shift is what reads as "flame".
+// After the main burst there's a crackle phase — the shell keeps spitting small sparks for ~500ms,
+// so it sputters and hangs like real fire instead of popping out and dying instantly.
+const crackles = []; // { x, y, until } — active bursts still throwing sparks
+
 function burstFirework(x, y) {
-    const count = 30 + Math.floor(Math.random() * 18);   // sparks per shell — a puff, not a blizzard
-    for (let i = 0; i < count && sparks.length < 350; i++) {
-        // upward fan: -140°..-40° (i.e. mostly up, spread sideways) with jitter → plume shape
-        const ang = -Math.PI * (0.22 + Math.random() * 0.56);
-        const sp = 1.8 + Math.random() * 3.8;            // varied speeds → soft-edged flame cone
+    const count = 50 + Math.floor(Math.random() * 26);   // dense shell — a proper fireball of sparks
+    for (let i = 0; i < count && sparks.length < 700; i++) {
+        // upward fan: mostly straight up, spread ±~55° with jitter → plume shape that rises first
+        const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.9;
+        const sp = 2.4 + Math.random() * 4.4;            // varied speeds → soft-edged flame cone
         sparks.push({
             x, y,
             vx: Math.cos(ang) * sp * (0.7 + Math.random() * 0.6),
             vy: Math.sin(ang) * sp,                      // negative = upward launch
             born: performance.now(),
-            life: 800 + Math.random() * 1000,
+            life: 1500 + Math.random() * 1700,          // long lives — sparks hang and drift like fire
             size: 6 + Math.random() * 4,
             ch: ['✦', '＊', '·', '˖'][Math.floor(Math.random() * 4)],
             seed: Math.random() * 100                    // per-spark twinkle phase — flicker, not strobe
         });
     }
+    crackles.push({ x, y, until: performance.now() + 550 }); // fire keeps sputtering after the pop
 }
 
 // spark color by remaining life fraction: hot gold → orange → dull ember red (flame cooling)
@@ -580,13 +585,16 @@ function skyLoop(t) {
         ctx.font = r.size + 'px ui-monospace, monospace';
         ctx.fillText('✦', r.x, r.y);          // the climb: one bright glyph, hot core
     }
-    // sparks: decelerate, gravity arcs them down, they cool gold→orange→ember-red and flicker out
+    // sparks: decelerate, gravity arcs them down, they cool gold→orange→ember-red and flicker out.
+    // Gravity is per-frame-normalized (dtf), NOT per-millisecond — the old 0.055*dt crush was ~16×
+    // too strong and made plumes slam downward instantly instead of rising and hanging like fire.
     for (let i = sparks.length - 1; i >= 0; i--) {
         const p = sparks[i];
         const age = t - p.born;
         if (age > p.life || p.y > window.innerHeight + 20) { sparks.splice(i, 1); continue; }
-        p.vx *= Math.exp(-dt / 900);          // air drag — sparks slow and hang, then fall
-        p.vy = p.vy * Math.exp(-dt / 900) + 0.055 * dt; // gravity wins as drag bleeds speed
+        const drag = Math.exp(-dt / 700);               // stronger drag — sparks slow, hang, then fall
+        p.vx *= drag;
+        p.vy = p.vy * drag + 0.045 * dtf;              // gentle gravity: rise first, arc down slowly
         p.x += p.vx * dtf;
         p.y += p.vy * dtf;
         const lifeT = age / p.life;
@@ -598,6 +606,27 @@ function skyLoop(t) {
         ctx.shadowBlur = 5;
         ctx.font = p.size + 'px ui-monospace, monospace';
         ctx.fillText(p.ch, p.x, p.y);
+    }
+    // crackle phase: the burst keeps sputtering — small secondary sparks thrown from the shell's
+    // position for ~550ms after the pop. This is what makes it read as fire, not a one-shot flash.
+    for (let i = crackles.length - 1; i >= 0; i--) {
+        const c = crackles[i];
+        if (t > c.until) { crackles.splice(i, 1); continue; }
+        if (sparks.length < 650 && Math.random() < 0.35) {
+            const ang = -Math.PI / 2 + (Math.random() - 0.5) * 2.4; // mostly up, wider scatter
+            const sp = 0.8 + Math.random() * 1.8;                   // slow dribble — fire crackling
+            sparks.push({
+                x: c.x + (Math.random() - 0.5) * 14,
+                y: c.y + (Math.random() - 0.5) * 10,
+                vx: Math.cos(ang) * sp,
+                vy: Math.sin(ang) * sp,
+                born: t,
+                life: 500 + Math.random() * 600,
+                size: 4 + Math.random() * 3,
+                ch: ['·', '°', '˖'][Math.floor(Math.random() * 3)],
+                seed: Math.random() * 100
+            });
+        }
     }
     ctx.shadowBlur = 0;
 
@@ -628,10 +657,11 @@ function skyLoop(t) {
 }
 requestAnimationFrame(skyLoop);
 
-// ═════════ shooting stars — free-falling meteors with real velocity physics ═════════
-// Each streak has its own random fall direction (mostly downward, spread across angles), drifts
-// naturally under gentle gravity, and fades out mid-sky — sometimes well before it reaches the
-// bottom. Music kicks inject fresh velocity along the current heading ("rain on the beat drop").
+// ═════════ shooting stars — rain-like meteors with real velocity physics ═════════
+// Streaks fall as a coherent rain band: mostly straight down with a slight lean (±25°), so the sky
+// reads as falling stars rather than chaotic sparks. Each one drifts at its own random angle within
+// that band and fades out mid-sky after a random distance — but beats add fresh bursts on top, and
+// an ambient trickle keeps the sky populated between hits so it never goes empty.
 const shoot = document.getElementById('shooting');
 const sctx = shoot.getContext('2d');
 resizeCanvas(shoot);
@@ -639,13 +669,15 @@ resizeCanvas(shoot);
 const streaks = [];
 let lastShootT = performance.now();
 let lastShootRenderT = performance.now();
+let nextAmbientAt = 0; // ambient spawner: keeps ~4-8 stars falling at all times
 
 function spawnStreak(fast, level) {
     const W = window.innerWidth, H = window.innerHeight;
     // speed scales with how loud the triggering hit was — soft tap → lazy glide, hard drop → dart
     const base = (fast ? 2.6 : 1.8) + (level || 0.3) * 2.4;
-    // random fall direction: any angle in the lower hemisphere, biased downward — never straight up/down
-    const ang = Math.PI / 2 - 1.1 + Math.random() * 2.2; // ~-0.4..+2.6 rad → mostly down, wide spread
+    // coherent rain band: near-vertical with a small random lean (±25°) — same general direction,
+    // each streak slightly different so it looks natural, not mechanical
+    const ang = Math.PI / 2 + (Math.random() - 0.5) * 0.87; // 90° ± 25°
     streaks.push({
         x: W * (0.05 + Math.random() * 0.9),             // spawn anywhere across the width
         y: -10 - Math.random() * H * 0.25,              // start above the viewport so entry is graceful
@@ -655,7 +687,7 @@ function spawnStreak(fast, level) {
         color: fast ? ['#f6c177', '#eb6f92', '#e0def4'][Math.floor(Math.random() * 3)]
                     : (Math.random() < 0.5 ? '#e0def4' : '#9ccfd8'),
         size: 9 + Math.random() * 4,
-        fadeAt: 0.35 + Math.random() * 0.5              // fraction of viewport height where it starts fading (random)
+        fadeAt: 0.45 + Math.random() * 0.4              // fraction of viewport height where it starts fading (random)
     });
 }
 
@@ -685,6 +717,12 @@ function shootLoop(t) {
 
     sctx.clearRect(0, 0, W, H);
 
+    // ambient trickle: keep the sky populated between beats — a lazy star every ~1.2-2.5s
+    if (t > nextAmbientAt && streaks.length < 8) {
+        spawnStreak(moonIdx === 4, 0.25 + Math.random() * 0.3);
+        nextAmbientAt = t + 1200 + Math.random() * 1300;
+    }
+
     for (let i = streaks.length - 1; i >= 0; i--) {
         const s = streaks[i];
 
@@ -696,7 +734,7 @@ function shootLoop(t) {
         s.vy *= fr;
 
         // gentle gravity pulls everything downward — keeps motion organic, no stalling or floating up
-        s.vy += 0.045 * dtf;
+        s.vy += 0.035 * dtf;
 
         // music as force along the CURRENT heading only (no steering): kicks inject speed in-line
         const lift = audioLevel * 1.8;
