@@ -248,23 +248,54 @@ function sparkleBurst(cx, cy, n) {
     }
 }
 
-// fire embers — only during 🌕 full-moon fire mode, rise from the city like a bonfire
-const embers = [];
-let nextEmberAt = 0;
+// full-moon "fire" — literal fireworks over the city, not a bonfire. Rockets launch from behind
+// the skyline on hard kicks, climb fast, then burst into sparks that decelerate, fall under gravity,
+// flicker out and die. Between bursts there is nothing in the sky: no continuous emission, no blobs.
+const rockets = [];
+const sparks = [];
+let nextFireworkAt = 0;
 
-function spawnEmber(fromX) {
-    const W = window.innerWidth;
-    embers.push({
-        x: fromX !== undefined ? fromX : Math.random() * W,
-        y: window.innerHeight - 10 - Math.random() * 40, // from the city roofline area
-        vx: (Math.random() - 0.5) * 0.5,
-        vy: -(0.5 + Math.random() * 1.1),
+function spawnRocket(fromX) {
+    const W = window.innerWidth, H = window.innerHeight;
+    rockets.push({
+        x: fromX !== undefined ? fromX : W * (0.12 + Math.random() * 0.76),
+        y: H - 8,                                    // launch point behind the roofline
+        vy: -(5.2 + Math.random() * 2.4),           // climb speed px/frame
+        vx: (Math.random() - 0.5) * 1.1,            // slight drift
         born: performance.now(),
-        life: 2600 + Math.random() * 2200,
-        size: 7 + Math.random() * 5,
-        ch: ['✦', '＊', '·', '˖'][Math.floor(Math.random() * 4)],
-        color: ['#f6c177', '#eb6f92', '#ebbcba', '#ff9e64'][Math.floor(Math.random() * 4)]
+        fuse: 650 + Math.random() * 750,            // ms until it bursts mid-flight
+        color: ['#f6c177', '#eb6f92', '#ebbcba'][Math.floor(Math.random() * 3)],
+        size: 8 + Math.random() * 4
     });
+}
+
+// The burst is a FIRE plume, not a decorative shell: sparks spray up-and-out in a cone (like a
+// bonfire throwing embers), each one decelerating, arcing under gravity and cooling gold → orange
+// → dull ember-red as its life runs out. That temperature shift is what reads as "flame".
+function burstFirework(x, y) {
+    const count = 30 + Math.floor(Math.random() * 18);   // sparks per shell — a puff, not a blizzard
+    for (let i = 0; i < count && sparks.length < 350; i++) {
+        // upward fan: -140°..-40° (i.e. mostly up, spread sideways) with jitter → plume shape
+        const ang = -Math.PI * (0.22 + Math.random() * 0.56);
+        const sp = 1.8 + Math.random() * 3.8;            // varied speeds → soft-edged flame cone
+        sparks.push({
+            x, y,
+            vx: Math.cos(ang) * sp * (0.7 + Math.random() * 0.6),
+            vy: Math.sin(ang) * sp,                      // negative = upward launch
+            born: performance.now(),
+            life: 800 + Math.random() * 1000,
+            size: 6 + Math.random() * 4,
+            ch: ['✦', '＊', '·', '˖'][Math.floor(Math.random() * 4)],
+            seed: Math.random() * 100                    // per-spark twinkle phase — flicker, not strobe
+        });
+    }
+}
+
+// spark color by remaining life fraction: hot gold → orange → dull ember red (flame cooling)
+function emberColor(lifeT) {
+    if (lifeT < 0.35) return '#f6c177';                 // freshly burst, white-hot gold
+    if (lifeT < 0.65) return '#ff9e64';                // cooling to orange
+    return '#eb6f92';                                  // dying embers — rose-red fade-out
 }
 
 // ═════════ ASCII city — procedurally generated skyline: varied towers, rooftop antennas/tanks,
@@ -526,28 +557,47 @@ function skyLoop(t) {
         ctx.fillText('✧', sp.x, sp.y);
     }
 
-    // full moon: embers rise from the city — bonfire vibes 🔥
+    // full moon: firework bursts behind the skyline — fire-looking ember plumes, never a bonfire stream.
+    // Rockets climb from behind the roofs and burst into gravity-driven sparks; between shells nothing burns.
     if (moonIdx === 4) {
-        const rate = Math.max(200, 900 - audioLevel * 1600); // louder music → more embers
-        if (t > nextEmberAt && embers.length < 70) {
-            spawnEmber();
-            if (audioLevel > 0.5) { spawnEmber(); spawnEmber(); }
-            nextEmberAt = t + rate;
+        const rate = Math.max(350, 1600 - audioLevel * 2200); // louder music → more frequent shells
+        if (t > nextFireworkAt && rockets.length < 4 && sparks.length < 260) {
+            spawnRocket();
+            nextFireworkAt = t + rate;
         }
     }
-    for (let i = embers.length - 1; i >= 0; i--) {
-        const e = embers[i];
-        const age = t - e.born;
-        if (age > e.life || e.y < -10) { embers.splice(i, 1); continue; }
-        e.x += e.vx + Math.sin(t / 500 + i) * 0.3;
-        e.y += e.vy - audioLevel * 0.6; // music pushes them up faster
-        const lifeT = age / e.life;
-        ctx.globalAlpha = (lifeT < 0.15 ? lifeT / 0.15 : 1 - (lifeT - 0.15) / 0.85) * (0.7 + audioLevel * 0.3);
-        ctx.fillStyle = e.color;
-        ctx.shadowColor = e.color;
-        ctx.shadowBlur = 6;
-        ctx.font = e.size + 'px ui-monospace, monospace';
-        ctx.fillText(e.ch, e.x, e.y);
+    // rocket flight: fast climb with a tiny sparkle trail; burst at the end of the fuse
+    for (let i = rockets.length - 1; i >= 0; i--) {
+        const r = rockets[i];
+        const age = t - r.born;
+        if (age > r.fuse || r.y < window.innerHeight * 0.15) { burstFirework(r.x, r.y); rockets.splice(i, 1); continue; }
+        r.x += r.vx * dtf;
+        r.y += r.vy * dtf;
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = r.color;
+        ctx.shadowColor = r.color;
+        ctx.shadowBlur = 7;
+        ctx.font = r.size + 'px ui-monospace, monospace';
+        ctx.fillText('✦', r.x, r.y);          // the climb: one bright glyph, hot core
+    }
+    // sparks: decelerate, gravity arcs them down, they cool gold→orange→ember-red and flicker out
+    for (let i = sparks.length - 1; i >= 0; i--) {
+        const p = sparks[i];
+        const age = t - p.born;
+        if (age > p.life || p.y > window.innerHeight + 20) { sparks.splice(i, 1); continue; }
+        p.vx *= Math.exp(-dt / 900);          // air drag — sparks slow and hang, then fall
+        p.vy = p.vy * Math.exp(-dt / 900) + 0.055 * dt; // gravity wins as drag bleeds speed
+        p.x += p.vx * dtf;
+        p.y += p.vy * dtf;
+        const lifeT = age / p.life;
+        // flicker: gentle per-spark twinkle (seeded, smooth) + fade-in/out envelope — fire-like shimmer
+        const flicker = 0.75 + 0.25 * Math.sin(t / 60 + p.seed * 7);
+        ctx.globalAlpha = (lifeT < 0.12 ? lifeT / 0.12 : 1 - (lifeT - 0.12) / 0.88) * flicker;
+        ctx.fillStyle = emberColor(lifeT);
+        ctx.shadowColor = emberColor(lifeT);
+        ctx.shadowBlur = 5;
+        ctx.font = p.size + 'px ui-monospace, monospace';
+        ctx.fillText(p.ch, p.x, p.y);
     }
     ctx.shadowBlur = 0;
 
@@ -557,15 +607,16 @@ function skyLoop(t) {
     if (moonIdx === 4 && bassPush > 0.65) {
         const rave = Math.min(1, (bassPush - 0.65) / 0.35); // 0..1 — only hard kicks reach full tackiness
 
-        // gust of embers on the drop (capped — a gust, not a blizzard)
-        if (embers.length < 90) {
-            for (let i = 0; i < Math.min(8, 3 + Math.floor(rave * 5)); i++) spawnEmber();
+        // gust of fire on the drop: extra rockets launched straight from the roofline (capped puff)
+        if (rockets.length < 5 && sparks.length < 300) {
+            for (let i = 0; i < Math.min(6, 2 + Math.floor(rave * 4)); i++) spawnRocket();
         }
 
         // window strobe: hard hits flip extra windows — the city dances. State changes only here
         // (beat-driven), so between beats there's zero per-frame randomness.
         if (rave > 0.3) flickerCityWindows(rave);
     }
+
 
     // city on the bottom — distant web-art skyline behind, detailed towers in front
     drawDistantSkyline();
@@ -577,10 +628,10 @@ function skyLoop(t) {
 }
 requestAnimationFrame(skyLoop);
 
-// ═════════ shooting stars — IMMORTAL streaks with real velocity physics ═════════
-// A streak never fades away and vanishes mid-flight anymore. It lives until it physically crosses
-// the bottom of the window, then quietly respawns at the top edge. The music sets its velocity:
-// kicks inject speed (the "rain on the beat drop"), friction settles it back toward a gentle glide.
+// ═════════ shooting stars — free-falling meteors with real velocity physics ═════════
+// Each streak has its own random fall direction (mostly downward, spread across angles), drifts
+// naturally under gentle gravity, and fades out mid-sky — sometimes well before it reaches the
+// bottom. Music kicks inject fresh velocity along the current heading ("rain on the beat drop").
 const shoot = document.getElementById('shooting');
 const sctx = shoot.getContext('2d');
 resizeCanvas(shoot);
@@ -593,16 +644,18 @@ function spawnStreak(fast, level) {
     const W = window.innerWidth, H = window.innerHeight;
     // speed scales with how loud the triggering hit was — soft tap → lazy glide, hard drop → dart
     const base = (fast ? 2.6 : 1.8) + (level || 0.3) * 2.4;
-    const ang = Math.PI / 2 + 0.5 + Math.random() * 0.35; // down-and-left, ~60-70° from horizontal
+    // random fall direction: any angle in the lower hemisphere, biased downward — never straight up/down
+    const ang = Math.PI / 2 - 1.1 + Math.random() * 2.2; // ~-0.4..+2.6 rad → mostly down, wide spread
     streaks.push({
-        x: W * (0.15 + Math.random() * 0.8),
-        y: -10 - Math.random() * H * 0.2, // start above the viewport so entry is always graceful
+        x: W * (0.05 + Math.random() * 0.9),             // spawn anywhere across the width
+        y: -10 - Math.random() * H * 0.25,              // start above the viewport so entry is graceful
         vx: Math.cos(ang) * base,
         vy: Math.sin(ang) * base,
         len: 70 + Math.random() * 60 + (level || 0) * 50, // louder hit → longer tail, instantly
         color: fast ? ['#f6c177', '#eb6f92', '#e0def4'][Math.floor(Math.random() * 3)]
                     : (Math.random() < 0.5 ? '#e0def4' : '#9ccfd8'),
-        size: 9 + Math.random() * 4
+        size: 9 + Math.random() * 4,
+        fadeAt: 0.35 + Math.random() * 0.5              // fraction of viewport height where it starts fading (random)
     });
 }
 
@@ -632,27 +685,35 @@ function shootLoop(t) {
 
     sctx.clearRect(0, 0, W, H);
 
-    // the music as force on every streak: loud passages lift their speed (continuous, not stepped)
-    for (const s of streaks) {
-        s.vx *= Math.exp(-dt / 1500); // friction only — kicks add fresh velocity at spawn/onset
-        s.vy *= Math.exp(-dt / 1500);
-        const lift = audioLevel * 2.2; // px/frame music push, mostly downward along the fall angle
+    for (let i = streaks.length - 1; i >= 0; i--) {
+        const s = streaks[i];
+
+        // proportional friction — decay BOTH components equally so the heading never rotates.
+        // (the old bug: equal absolute decay let vy fall below vx, so the velocity vector spun
+        // toward horizontal and then vertical bobbing started)
+        const fr = Math.exp(-dt / 1800);
+        s.vx *= fr;
+        s.vy *= fr;
+
+        // gentle gravity pulls everything downward — keeps motion organic, no stalling or floating up
+        s.vy += 0.045 * dtf;
+
+        // music as force along the CURRENT heading only (no steering): kicks inject speed in-line
+        const lift = audioLevel * 1.8;
         const n = speedNorm(s);
-        s.vx += (s.vx / n) * lift * dtf * 0.06;
-        s.vy += Math.max(0.35, s.vy / n) * lift * dtf * 0.10; // never stall: minimum fall component
+        s.vx += (s.vx / n) * lift * dtf * 0.05;
+        s.vy += (s.vy / n) * lift * dtf * 0.05;
 
         s.x += s.vx * dtf;
         s.y += s.vy * dtf;
 
-        // wrap gracefully at the edges — re-enter from the top/left, always alive
-        if (s.y > H + 20) {
-            s.y = -15;
-            s.x = W * (0.15 + Math.random() * 0.8);
-            const fast = moonIdx === 4 && Math.random() < 0.6;
-            s.color = fast ? ['#f6c177', '#eb6f92', '#e0def4'][Math.floor(Math.random() * 3)]
-                           : (Math.random() < 0.5 ? '#e0def4' : '#9ccfd8');
-        }
-        if (s.x < -30) s.x = W + 10;
+        // fade out as the streak approaches its random fade height, then remove — no respawning
+        const progress = Math.min(1, s.y / (H * s.fadeAt));
+        if (progress >= 1) { streaks.splice(i, 1); continue; }
+        const alpha = progress < 0.75 ? 0.8 : 0.8 * (1 - (progress - 0.75) / 0.25);
+
+        // leave the viewport horizontally → fade and remove too
+        if (s.x < -40 || s.x > W + 40) { streaks.splice(i, 1); continue; }
 
         const tailX = s.x - s.vx * (s.len / n);
         const tailY = s.y - s.vy * (s.len / n);
@@ -661,8 +722,7 @@ function shootLoop(t) {
         grad.addColorStop(0, s.color);
         grad.addColorStop(1, 'rgba(25, 23, 36, 0)');
 
-        // full brightness the whole flight — no life countdown, the trail IS the star
-        sctx.globalAlpha = 0.8;
+        sctx.globalAlpha = alpha;
         sctx.strokeStyle = grad;
         sctx.lineWidth = 1.6;
         sctx.lineCap = 'round';
