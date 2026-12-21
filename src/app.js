@@ -46,10 +46,10 @@ function createWindow() {
   // Create the browser window
   // Roomy default, resizable — UI centers itself and the sky canvas follows the resize event.
   const windowOptions = {
-    width: 780,
-    height: 640,
-    minWidth: 560,
-    minHeight: 480,
+    width: 920,
+    height: 740,
+    minWidth: 620,
+    minHeight: 520,
     resizable: true,
     webPreferences: {
       nodeIntegration: true,

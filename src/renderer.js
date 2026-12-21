@@ -1047,7 +1047,7 @@ function tickSpectrum() {
     }
 }
 
-// ————— compact playback stats: level meter · beats detected · time on track —————
+// ————— compact playback stats: level meter · beats detected · wall clock + song end —————
 // Replaces the old strip-chart visualizer. All values come from existing state — no new timers or
 // fake data. Beat counter rides onset.lastAt (real transient detector), not a made-up cadence.
 const LEVEL_BAR = 10;
@@ -1071,11 +1071,14 @@ function tickStats() {
         tickStats.beats++;
     }
     s += ` · ♪${tickStats.beats}`;
-    // runtime since we got the track, capped by real duration — pauses don't inflate it
-    if (playing && currentTrack.durationMs) {
-        const total = Math.floor(currentTrack.durationMs / 1000);
-        s += ' · ' + fmtClock(localProgressMs).padStart(5) + '/' + fmtClock(currentTrack.durationMs);
-    } else if (!playing && currentTrack.durationMs) {
+    // wall clock + when the track ends — only meaningful while a real track is loaded
+    if (currentTrack.durationMs > 0) {
+        const now = new Date();
+        const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+        const end = new Date(now.getTime() + Math.max(0, currentTrack.durationMs - localProgressMs));
+        const endHHMM = String(end.getHours()).padStart(2, '0') + ':' + String(end.getMinutes()).padStart(2, '0');
+        s += ` · ${hhmm} → ${endHHMM}`;
+    } else if (!playing) {
         s += ' · ⏸';
     }
     el.textContent = s;
