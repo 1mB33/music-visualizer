@@ -92,3 +92,6 @@ Config lives at `~/.config/spotifivi/config.json` (created on first run); window
 ---
 
 **v3.0.0** — Rose Pine Dark Edition · Electron + playerctl + a night sky that listens
+
+
+***Disclaimer: This project was entirely Vibe coded***
