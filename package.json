@@ -1,7 +1,7 @@
 {
   "name": "spotifivi",
   "version": "3.0.0",
-  "description": "Rose Pine dark ASCII-art Spotify controller — covfefe approved. MPRIS via playerctl, KDE Plasma & Hyprland friendly",
+  "description": "A frameless, music-reactive ASCII night sky for Spotify on Linux — eight moon phases, real audio analysis via PipeWire, playback via playerctl/MPRIS. Rose Pine dark.",
   "main": "src/app.js",
   "bin": {
     "spotifivi": "./src/app.js"
@@ -16,14 +16,20 @@
   },
   "keywords": [
     "spotify",
-    "gui",
+    "mpris",
+    "playerctl",
     "ascii",
+    "ascii-art",
     "rose-pine",
-    "music",
-    "player",
+    "music-visualizer",
+    "music-player",
+    "electron",
+    "linux",
+    "pipewire",
     "kde",
     "hyprland",
-    "electron"
+    "frameless",
+    "moon-phases"
   ],
   "author": "1mb33",
   "license": "MIT",
