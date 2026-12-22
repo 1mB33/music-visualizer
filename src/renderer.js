@@ -28,34 +28,6 @@ _________|//                                    \\|______________|_o_o_o_o_o
 ===========                                      \==========================
 `;
 
-// ═════════ figlet "small" font — SPOTIFIVI on purpose. The Y keeps its tall stem. covfefe approved. ═════════
-const FONT_SMALL = {
-    S: [' ___ ', '/ __|', '\\__ \\', '|___/'],
-    P: [' _ __ ', '| \'_ \\', '|  __/', '|_|   '],
-    O: ['  ___  ', ' / _ \\ ', '| (_) |', ' \\___/ '],
-    T: ['_____ ', '|_   _|', '  | |  ', '  |_|  '],
-    I: [' _ ', '| |', '| |', '|_|'],
-    F: [' ___ ', '| __|', '| _| ', '|_|  '],
-    V: ['__   __', '\\ \\ / /', ' \\ V / ', '  \\_/  '],
-    Y: ['__   __', '\\ \\ / /', ' \\ \\/ / ', '  \\  /  ', '   \\/   '] // 5 rows — the tall, unmissable Y
-};
-
-const bannerLetters = 'SPOTIFIVI'.split('').map(c => FONT_SMALL[c] || ['    ', '    ', '    ', '    ']);
-const BANNER_ROWS = Math.max(...bannerLetters.map(l => l.length));
-
-(function renderBanner() {
-    const rows = [];
-    for (let r = 0; r < BANNER_ROWS; r++) {
-        rows.push(bannerLetters.map(l => l[r] || ' '.repeat(l[0].length)).join(' '));
-    }
-    document.getElementById('banner').textContent = rows.join('\n');
-
-    const sub = document.createElement('span');
-    sub.className = 'sub';
-    sub.textContent = '✦ mpris control · powered by playerctl ✦';
-    document.getElementById('banner').appendChild(sub);
-})();
-
 let refreshTimer;
 let currentTrack = null;
 let lastNotifiedName = null;
@@ -895,6 +867,19 @@ function shootLoop(t) {
 }
 requestAnimationFrame(shootLoop);
 
+// secret sparkle burst — double-click anywhere on the empty sky (outside interactive chrome)
+let sparkleFound = false;
+document.addEventListener('dblclick', (e) => {
+    if (e.target.closest('.container, .win-buttons')) return; // let real UI stay usable
+    document.body.classList.add('wobble');
+    setTimeout(() => document.body.classList.remove('wobble'), 1100);
+    sparkleBurst(e.clientX, e.clientY, 8);
+    if (!sparkleFound) {
+        sparkleFound = true;
+        setTimeout(() => toast('you found the stardust ✦ spotifivi approves', 3000), 500);
+    }
+});
+
 // ═════════ uptime clock ═════════
 function tickUptime() {
     const totalSec = Math.floor((Date.now() - BOOT_TIME) / 1000);
@@ -904,23 +889,6 @@ function tickUptime() {
     const mmss = m + ':' + String(s).padStart(2, '0');
     document.getElementById('uptimeClock').textContent = h > 0 ? h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') : mmss;
 }
-
-// ═════════ title easter egg — double-click the spotifivi name ═════════
-let sparkleFound = false;
-document.getElementById('titleName').addEventListener('dblclick', (e) => {
-    const el = e.currentTarget;
-    el.classList.toggle('sparkled');
-    if (el.classList.contains('sparkled')) {
-        document.body.classList.add('wobble');
-        setTimeout(() => document.body.classList.remove('wobble'), 1100);
-        const r = el.getBoundingClientRect();
-        sparkleBurst(r.left + r.width / 2, r.top + r.height / 2, 8);
-        if (!sparkleFound) {
-            sparkleFound = true;
-            setTimeout(() => toast('you found the stardust ✦ spotifivi approves', 3000), 500);
-        }
-    }
-});
 
 // ————— boot —————
 document.addEventListener('DOMContentLoaded', () => {
