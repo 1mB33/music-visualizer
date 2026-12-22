@@ -47,6 +47,7 @@
       "output": "dist"
     },
     "files": [
+      "index.html",
       "src/**/*",
       "assets/**/*"
     ],
