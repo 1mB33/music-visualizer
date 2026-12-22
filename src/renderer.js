@@ -45,20 +45,54 @@ function toast(msg, ms) {
 }
 
 // ═════════ moon mood — 'm' cycles phases. Readout line + sky "time of day" shift, no cringe. ═════════
+// Every phase is its own little world: a sky gradient, a star palette (glyphs + colors), a wash
+// color for the onset flash, and an `fx` descriptor that flips one distinct behavior on/off.
+// fx flags: quiet (void — no waves, muted wash) · rise (stars drift UP) · double (always two
+// wave fronts per beat) · shower (ambient sparkles rain constantly) · sway (slow lateral drift,
+// ember-snow feel) · pulse (whole sky throbs with bassPush instead of sweeping waves) ·
+// rain (dense fast meteor trickle) · fast (hot streak palette + long tails). Full moon keeps
+// fireworks/rave — those stay keyed on moonIdx === 4 directly.
 const MOON_PHASES = [
-    ['🌑', 'new moon',        { top: '#0a0914', bot: '#0f0d18', starAlpha: 2.5, cityLight: 0.15, tint: null }],
-    ['🌒', 'waxing crescent', { top: '#0e0c1a', bot: '#131120', starAlpha: 2.0, cityLight: 0.3,  tint: null }],
-    ['🌓', 'first quarter',   { top: '#121020', bot: '#171526', starAlpha: 1.6, cityLight: 0.45, tint: null }],
-    ['🌔', 'waxing gibbous',  { top: '#16132a', bot: '#1c192e', starAlpha: 1.3, cityLight: 0.6,  tint: null }],
-    ['🌕', 'FULL MOON',       { top: '#1f1840', bot: '#251d45', starAlpha: 0.9, cityLight: 1.0,  tint: '#f6c177' }], // 🔥 fire
-    ['🌖', 'waning gibbous',  { top: '#181530', bot: '#1d1a32', starAlpha: 1.4, cityLight: 0.55, tint: null }],
-    ['🌗', 'last quarter',    { top: '#141226', bot: '#191728', starAlpha: 1.7, cityLight: 0.4,  tint: null }],
-    ['🌘', 'waning crescent', { top: '#100e1e', bot: '#151322', starAlpha: 2.1, cityLight: 0.25, tint: null }],
+    // 🌑 THE VOID — lights out. Sparse grey stars barely crawl; beats whisper, they don't flash.
+    ['🌑', 'new moon',        { top: '#050409', bot: '#0a0812', starAlpha: 2.5, cityLight: 0.12, tint: null,
+        wash: '#6e6a86', mood: 'the void holds its breath',
+        glyphs: ['+', '·'], stars: ['#6e6a86', '#908caa'], fx: { quiet: true } }],
+    // 🌒 FIRST LIGHT — teal dawn. The sky turns over and the stars start RISING instead of falling.
+    ['🌒', 'waxing crescent', { top: '#0b1420', bot: '#0f1a26', starAlpha: 2.0, cityLight: 0.3,  tint: '#9ccfd8',
+        wash: '#9ccfd8', mood: 'first light on the horizon',
+        glyphs: ['✧', '+'], stars: ['#9ccfd8', '#e0def4'], fx: { rise: true } }],
+    // 🌗→🌓 STORM FRONT — foam palette; every beat fires a double flash front from both sides.
+    ['🌓', 'first quarter',   { top: '#101a26', bot: '#152030', starAlpha: 1.6, cityLight: 0.45, tint: '#9ccfd8',
+        wash: '#9ccfd8', mood: 'storm front rolling in',
+        glyphs: ['＊', '✶'], stars: ['#9ccfd8', '#c4a7e7'], fx: { double: true } }],
+    // 🌔 GLOW — iris spill. Gibbous light shakes loose a constant gentle sparkle shower.
+    ['🌔', 'waxing gibbous',  { top: '#181230', bot: '#1e1838', starAlpha: 1.3, cityLight: 0.6,  tint: '#c4a7e7',
+        wash: '#c4a7e7', mood: 'light spills over the rooftops',
+        glyphs: ['✦', '✧'], stars: ['#c4a7e7', '#ebbcba'], fx: { shower: true } }],
+    // 🌕 FULL MOON — 🔥 fireworks + rave (unchanged; keyed on moonIdx === 4).
+    ['🌕', 'FULL MOON',       { top: '#1f1840', bot: '#251d45', starAlpha: 0.9, cityLight: 1.0,  tint: '#f6c177',
+        wash: '#f6c177', mood: 'the sky catches fire', fast: true,
+        glyphs: ['✦', '＊'], stars: ['#c4a7e7', '#ebbcba', '#9ccfd8', '#e0def4'], fx: {} }],
+    // 🌖 EMBER SNOW — gold flakes. Stars sway sideways as they sink, warm ash over the city.
+    ['🌖', 'waning gibbous',  { top: '#1c1428', bot: '#211a2e', starAlpha: 1.4, cityLight: 0.55, tint: '#f6c177',
+        wash: '#ebbcba', mood: 'ember snow over the city',
+        glyphs: ['✧', '·'], stars: ['#f6c177', '#ebbcba'], fx: { sway: true } }],
+    // 🌗 HEARTBEAT — rose pulse. No sweep waves: the WHOLE sky surges with each kick, then eases.
+    ['🌗', 'last quarter',    { top: '#1a1024', bot: '#20152c', starAlpha: 1.7, cityLight: 0.4,  tint: '#eb6f92',
+        wash: '#eb6f92', mood: 'the sky has a heartbeat',
+        glyphs: ['✶', '+'], stars: ['#eb6f92', '#ebbcba'], fx: { pulse: true } }],
+    // 🌘 NEON RAIN — dense fast meteors on a wet-street night. The default, but make it pour.
+    ['🌘', 'waning crescent', { top: '#100e1e', bot: '#151322', starAlpha: 2.1, cityLight: 0.25, tint: null,
+        wash: '#9ccfd8', mood: 'neon rain on a quiet street', fast: true,
+        glyphs: ['+', '✧'], stars: ['#9ccfd8', '#e0def4'], fx: { rain: true } }],
 ];
 let moonIdx = 7; // 🌘 matches the HTML default
 
+// phases are triples [glyph, label, palette]; pull the palette object out for direct property reads.
+const phasePal = (i) => MOON_PHASES[i][2];
+
 // smoothly-interpolated sky state (lerps toward the current phase's target)
-const skyState = { top: MOON_PHASES[7].top, bot: MOON_PHASES[7].bot, starAlpha: MOON_PHASES[7].starAlpha, cityLight: MOON_PHASES[7].cityLight };
+const skyState = { top: phasePal(7).top, bot: phasePal(7).bot, starAlpha: phasePal(7).starAlpha, cityLight: phasePal(7).cityLight };
 
 // lerp between hex colors; tolerates already-rgb() input so repeated lerps don't break
 function parseColor(c) {
@@ -83,13 +117,18 @@ function applyMoon(moonIdxTarget, animate) {
     document.getElementById('moonGlyph').textContent = glyph;
 
     const readout = document.getElementById('moonReadout');
-    readout.textContent = `phase: ${label} · sky shifted`;
+    readout.textContent = `☾ ${label} — ${phasePal(moonIdx).mood || 'sky shifted'}`;
     readout.classList.add('show');
     clearTimeout(applyMoon._t);
     if (animate !== false) applyMoon._t = setTimeout(() => readout.classList.remove('show'), 2400);
 
     document.body.classList.toggle('fire', moonIdx === 4); // 🌕 fire mode
-    setSkyGradient(MOON_PHASES[moonIdx]); // one repaint per phase switch, CSS-transitioned (~1s) for smoothness
+
+    // one CSS hook per phase so the chrome (readout, eq bars) can tint to match its sky
+    document.body.className = document.body.className.replace(/phase-\w+/g, '').trim();
+    document.body.classList.add('phase-' + moonIdx);
+
+    setSkyGradient(phasePal(moonIdx)); // one repaint per phase switch, CSS-transitioned (~1s) for smoothness
     retintStars(); // stable per-star tint change — one smooth-ish shift, no frame flicker
 }
 
@@ -143,10 +182,11 @@ ipcRenderer.on('audio-level', (e, level) => {
             lastBeatStrength = Math.min(1, delta * 6 + level * 0.4); // sharper jump → bigger punch
             raveBeatFlag = true;                  // one-shot latch consumed by the full-moon rave block
             bassPush = Math.min(1, bassPush + 0.6);
+            const pal = phasePal(moonIdx);         // palette of the current moon
             const n = 2 + Math.round(level * 8); // gentle trickle on the beat — no random confetti spill
-            for (let i = 0; i < n && streaks.length < 14; i++) spawnStreak(moonIdx === 4, level);
+            for (let i = 0; i < n && streaks.length < 14; i++) spawnStreak(pal.fast || pal.fx?.rain, level);
             flickerCityWindows(level);             // city windows dance on the beat — state flips happen HERE only
-            startBeatWave(now);                    // a flash wave sweeps the sky on EVERY beat → stars light up in rhythm
+            if (!pal.fx?.quiet && !pal.fx?.pulse) startBeatWave(now); // flash waves on every beat (void silent, heartbeat uses whole-sky throb instead)
         }
     }
     onset.prevAbove = rising;
@@ -211,8 +251,14 @@ retintStars();
 // decide star tints for the current moon phase — full moon turns a third gold, the rest stay rose-pine.
 // called on load and on every 'm' press; stars keep their tint until the next phase change (no flicker).
 function retintStars() {
-    const tint = MOON_PHASES[moonIdx].tint;
-    for (const s of stars) s.tint = (tint && Math.random() < 0.35) ? tint : null;
+    const [glyph, label, pal] = MOON_PHASES[moonIdx];
+    const tint = pal.tint;
+    for (const s of stars) {
+        // phase switch re-rolls glyph + color once (not per frame): each moon paints its own sky.
+        s.ch = pal.glyphs[Math.floor(Math.random() * pal.glyphs.length)];
+        s.color = pal.stars[Math.floor(Math.random() * pal.stars.length)];
+        s.tint = (tint && Math.random() < 0.35) ? tint : null;
+    }
 }
 
 // rare ambient sparkles (calm sky earns these)
@@ -240,7 +286,7 @@ function startBeatWave(now) {
     const W = window.innerWidth;
     const strength = Math.min(1, 0.35 + audioLevel * 0.65); // louder hit → stronger ignition
     beatWaves.push({ x: -20, dir: 1, strength });           // sweep left → right
-    if (Math.random() < 0.4) {                              // occasional double-front from the other side
+    if (Math.random() < 0.4 || phasePal(moonIdx).fx?.double) { // storm-front phase ALWAYS fires both sides
         beatWaves.push({ x: W + 20, dir: -1, strength: strength * 0.8 });
     }
 }
@@ -540,7 +586,7 @@ function skyLoop(t) {
     // NOTE: no more per-frame `document.body.style.background` writes — assigning it every frame forced
     // a full-document repaint (all DOM text re-rasterized) and was the main source of judder. The sky
     // gradient now changes only when the moon phase actually switches (a ~1s CSS transition smooths it).
-    const target = MOON_PHASES[moonIdx];
+    const target = phasePal(moonIdx);
     skyState.starAlpha += (target.starAlpha - skyState.starAlpha) * Math.min(1, dt / 600);
     skyState.cityLight += (target.cityLight - skyState.cityLight) * Math.min(1, dt / 600);
 
@@ -552,11 +598,27 @@ function skyLoop(t) {
     const wash = Math.min(1, bassPush + dropGlow * 0.6);
     if (wash > 0.02) {
         ctx.globalAlpha = wash * 0.06;
-        ctx.fillStyle = moonIdx === 4 ? '#f6c177' : '#eb6f92'; // full moon: gold, otherwise rose
+        ctx.fillStyle = target.wash || '#eb6f92'; // each phase flashes in its own color
         ctx.fillRect(0, 0, W, H);
     }
     bassPush *= Math.exp(-dt / 350); // ~350ms time constant — physical, not hardcoded frames
     cityPulse *= Math.exp(-dt / 250); // city's warm lift decays alongside its own beat envelope
+
+    // per-phase motion flags (read once per frame)
+    const fx = target.fx || {};
+    // 🌗 HEARTBEAT — instead of a sweep wave, the whole sky surges with each kick and eases out.
+    // Same onset envelope shape as starPunch (shared latch), so it stays locked to real beats.
+    const heartbeat = fx.pulse && lastOnset ? Math.exp(-Math.max(0, t - lastOnset) / 280) : 0;
+
+    // ── ambient per-phase skies: constant gentle sparkle shower on the gibbous glow, heavier neon rain ──
+    if (fx.shower && t > nextSparkleAt && sparkles.length < 6) {
+        spawnSparkle();
+        nextSparkleAt = t + 500 + Math.random() * 900; // denser than the calm-sky trickle, still ambient
+    }
+    if (fx.rain && t > nextAmbientAt && streaks.length < 12) {
+        spawnStreak(true, 0.4); // fast palette, steady drizzle between beats
+        nextAmbientAt = t + 500 + Math.random() * 600;
+    }
 
     // ── beat wave: advance fronts, remove ones that left the viewport ──
     for (let i = beatWaves.length - 1; i >= 0; i--) {
@@ -590,13 +652,21 @@ function skyLoop(t) {
         s.x += s.vx * dtf;
         s.y += (s.vyBase + s.vyMusic) * dtf;
 
+        // 🌒 FIRST LIGHT — stars RISE like dawn embers instead of falling: flip the base drift.
+        if (fx.rise) s.y -= 2 * (s.vyBase + Math.max(0, s.vyMusic)) * dtf;
+        // 🌖 EMBER SNOW — slow sideways sway while sinking (seeded per star, smooth sine — no jitter).
+        if (fx.sway) s.x += Math.sin(t / 1900 + s.breathPhase) * 0.22 * dtf;
+
         if (s.x < -4) s.x = W + 4;
         if (s.y > H + 4) { s.y = -4; s.x = Math.random() * W; }
 
-        // BEAT IGNITION — fast path when no waves active
-        for (let j = 0; j < beatWaves.length; j++) {
-            const wv = beatWaves[j];
-            if (Math.abs(s.x - wv.x) < 60) s.lit = Math.min(1, s.lit + wv.strength * (dt / 90));
+        // BEAT IGNITION — fast path when no waves active. Pulse phase skips sweeps entirely;
+        // the heartbeat envelope below carries its whole-sky beat response instead.
+        if (!fx.pulse) {
+            for (let j = 0; j < beatWaves.length; j++) {
+                const wv = beatWaves[j];
+                if (Math.abs(s.x - wv.x) < 60) s.lit = Math.min(1, s.lit + wv.strength * (dt / 90));
+            }
         }
         s.lit = Math.max(s.lit * Math.exp(-dt / 1200), litFloor);
 
@@ -609,6 +679,8 @@ function skyLoop(t) {
         // starPunch is the shared onset envelope (exponential decay from lastOnset), so this stays
         // locked to the track's actual rhythm instead of an idle breathing clock.
         targetPresence += starPunch * 0.35;
+        // 🌗 HEARTBEAT — deeper punch rides on the same envelope; the whole sky breathes as one organ.
+        if (fx.pulse) targetPresence += heartbeat * 0.45;
         const minPresence = 0.2 + swell * 0.35; // never fully vanish while music plays
         if (targetPresence < minPresence) targetPresence = minPresence;
         else if (targetPresence > 1) targetPresence = 1;
@@ -632,8 +704,8 @@ function skyLoop(t) {
     }
 
 
-    // ambient sparkles
-    if (t > nextSparkleAt && sparkles.length < 5 && moonIdx !== 4) {
+    // ambient sparkles — gated off during fire mode (the sky already burns); shower phase spawns its own above
+    if (t > nextSparkleAt && sparkles.length < 5 && moonIdx !== 4 && !fx.shower) {
         spawnSparkle();
         nextSparkleAt = t + 2000 + Math.random() * 4000;
     }
@@ -781,7 +853,7 @@ function spawnStreak(fast, level) {
 
 // seed a few streaks at boot so the sky never feels empty of them
 for (let i = 0; i < 3; i++) {
-    spawnStreak(moonIdx === 4, 0.4);
+    spawnStreak(!!phasePal(moonIdx).fast, 0.4);
     const s = streaks[streaks.length - 1];
     s.y = window.innerHeight * (0.05 + Math.random() * 0.5); // scatter them mid-flight at start
 }
@@ -806,8 +878,9 @@ function shootLoop(t) {
     sctx.clearRect(0, 0, W, H);
 
     // ambient trickle: keep the sky populated between beats — a lazy star every ~1.2-2.5s
-    if (t > nextAmbientAt && streaks.length < 8) {
-        spawnStreak(moonIdx === 4, 0.25 + Math.random() * 0.3);
+    // (🌘 NEON RAIN overrides with its own dense spawner in skyLoop)
+    if (t > nextAmbientAt && streaks.length < 8 && !phasePal(moonIdx).fx?.rain) {
+        spawnStreak(!!phasePal(moonIdx).fast, 0.25 + Math.random() * 0.3);
         nextAmbientAt = t + 1200 + Math.random() * 1300;
     }
 

@@ -149,6 +149,22 @@
         body.fire .moon-readout { color: #f6c177; text-shadow: 0 0 8px rgba(246,193,119,.6), 0 0 20px rgba(235,111,146,.4); }
         body.fire .eq.playing span { background: linear-gradient(180deg, #f6c177 0%, var(--love) 60%, #eb6f92 100%); filter: drop-shadow(0 0 5px rgba(235,111,146,.55)); }
 
+        /* ————— per-phase chrome tints: readout + moon glyph follow each world's palette ————— */
+        body.phase-0 .moon-readout { color: #908caa; text-shadow: none; }
+        body.phase-0 .moon { color: #6e6a86; }
+        body.phase-1 .moon-readout { color: #9ccfd8; text-shadow: 0 0 8px rgba(156,207,216,.4); }
+        body.phase-1 .moon { color: #9ccfd8; }
+        body.phase-2 .moon-readout { color: #c4a7e7; text-shadow: 0 0 8px rgba(196,167,231,.4); }
+        body.phase-2 .moon { color: #c4a7e7; }
+        body.phase-3 .moon-readout { color: #c4a7e7; text-shadow: 0 0 8px rgba(196,167,231,.45); }
+        body.phase-3 .moon { color: #c4a7e7; }
+        body.phase-5 .moon-readout { color: #f6c177; text-shadow: 0 0 8px rgba(246,193,119,.4); }
+        body.phase-5 .moon { color: #f6c177; }
+        body.phase-6 .moon-readout { color: #eb6f92; text-shadow: 0 0 8px rgba(235,111,146,.5), 0 0 20px rgba(235,188,186,.3); }
+        body.phase-6 .moon { color: #eb6f92; }
+        body.phase-7 .moon-readout { color: #9ccfd8; text-shadow: 0 0 8px rgba(156,207,216,.4); }
+        body.phase-7 .moon { color: #9ccfd8; }
+
         /* ————— statusbar + hints ————— */
         .statusbar { display: flex; justify-content: space-between; font-size: 15px; color: var(--subtle); user-select: none; }
         .statusbar .player { color: var(--foam); }
@@ -173,6 +189,14 @@
         /* wobble easter egg */
         @keyframes wobble { 0%,100% { transform: rotate(0deg); } 25% { transform: rotate(-1.2deg); } 75% { transform: rotate(1.2deg); } }
         body.wobble .shell { animation: wobble .5s ease-in-out 2; }
+
+        /* 🌗 HEARTBEAT — soft whole-sky throb riding on detected kicks (opacity, GPU-composited) */
+        @keyframes heartThrob { 0%,100% { opacity: 1; } 50% { opacity: .985; } }
+        body.phase-6 #sky { animation: none; } /* canvas draws the pulse itself — no CSS needed here */
+
+        /* 🌘 NEON RAIN — statusbar glyph drips a cool shimmer */
+        body.phase-7 .moon { animation: moonDrip 3.2s ease-in-out infinite; }
+        @keyframes moonDrip { 0%,100% { text-shadow: 0 0 4px rgba(156,207,216,.3); transform: translateY(0); } 50% { text-shadow: 0 0 9px rgba(156,207,216,.6); transform: translateY(1px); } }
     </style>
 </head>
 <body>
